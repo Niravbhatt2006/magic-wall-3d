@@ -564,7 +564,7 @@ class MagicWall3DService : WallpaperService() {
                     val tw = clockPaint.measureText(timeStr)
                     val rect = RectF(-tw * 0.5f - w * 0.07f, -baseTextSize * 0.88f, tw * 0.5f + w * 0.07f, baseTextSize * 0.20f)
                     canvas.drawRoundRect(rect, 48f, 48f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(46, 255, 255, 255) })
-                    canvas.drawRoundRect(rect, 48f, 48f, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f; color = Color.argb(90, 255, 255, 255) })
+                    canvas.drawRoundRect(rect, 48f, 48f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.style = Paint.Style.STROKE; strokeWidth = 3f; color = Color.argb(90, 255, 255, 255) })
                     drawTextStyled(timeStr, 0f, 0f, baseTextSize * 0.92f, primaryColor)
                 }
                 "swissMinimal" -> {
@@ -590,11 +590,11 @@ class MagicWall3DService : WallpaperService() {
                 "frostedPill" -> {
                     val r = RectF(cx - tw * 0.5f - 28f, y - size * 0.95f, cx + tw * 0.5f + 28f, y + size * 0.35f)
                     canvas.drawRoundRect(r, 40f, 40f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(75, 0, 0, 0) })
-                    canvas.drawRoundRect(r, 40f, 40f, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.5f; color = colorInt; alpha = 140 })
+                    canvas.drawRoundRect(r, 40f, 40f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.style = Paint.Style.STROKE; strokeWidth = 2.5f; color = colorInt; alpha = 140 })
                 }
                 "outlinedTag" -> {
                     val r = RectF(cx - tw * 0.5f - 22f, y - size * 0.95f, cx + tw * 0.5f + 22f, y + size * 0.32f)
-                    canvas.drawRect(r, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f; color = colorInt })
+                    canvas.drawRect(r, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.style = Paint.Style.STROKE; strokeWidth = 3f; color = colorInt })
                 }
                 "accentDivider" -> {
                     val lp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colorInt; strokeWidth = 3f; alpha = 190 }
