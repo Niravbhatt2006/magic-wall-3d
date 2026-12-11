@@ -1,0 +1,5 @@
+-keep class com.magicwall3d.app.MagicWall3DService { *; }
+-keep class com.magicwall3d.app.NeuralDepthEngine { *; }
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.mlkit.** { *; }
+-keep class ai.onnxruntime.** { *; }

@@ -1,0 +1,42 @@
+{
+  "version": "2.0.0",
+  "curatedTypography": [
+    {
+      "id": "editorial_serif",
+      "name": "Editorial Serif",
+      "fontFamily": "Playfair Display",
+      "letterSpacing": -3.5
+    },
+    {
+      "id": "frosted_glass",
+      "name": "Refractive Glass",
+      "fontFamily": "Outfit",
+      "glassBlur": 14.0,
+      "opacity": 0.76
+    },
+    {
+      "id": "adaptive_stretch",
+      "name": "Adaptive Stretch",
+      "fontFamily": "Anton",
+      "stretchY": 1.32
+    },
+    {
+      "id": "minimal_geometric",
+      "name": "Minimal Modern",
+      "fontFamily": "Space Grotesk",
+      "letterSpacing": -4.0
+    },
+    {
+      "id": "brutalist_outline",
+      "name": "Bold Outline",
+      "fontFamily": "Syne",
+      "outlineWidth": 2.2
+    },
+    {
+      "id": "luxury_roman",
+      "name": "Luxury Roman",
+      "fontFamily": "Cinzel",
+      "letterSpacing": 1.2
+    }
+  ]
+}
