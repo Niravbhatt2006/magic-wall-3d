@@ -1,9 +1,9 @@
 import java.util.Properties
 import java.io.FileInputStream
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
-    id("kotlin-android")
     id("dev.flutter.flutter-gradle-plugin")
 }
 
@@ -15,7 +15,6 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     namespace = "com.magicwall3d.app"
-    // Meets Google Play's Android 16 (API 36) requirement & One UI 9.0 / Android 17 support
     compileSdk = 36
 
     defaultConfig {
@@ -32,11 +31,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
-    // 16 KB page-size alignment compliance for Android 15/16/17 devices on Google Play
     packaging {
         jniLibs {
             useLegacyPackaging = false
@@ -71,20 +65,20 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget = JvmTarget.JVM_17
+    }
+}
+
 flutter {
     source = "../.."
 }
 
 dependencies {
-    // On-Device Google ML Kit Subject Segmentation (Play Services dynamic delivery: ~200KB APK footprint)
     implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
-
-    // On-Device Image Labeling for Smart Suggestion Wizard
     implementation("com.google.mlkit:image-labeling:17.0.9")
-
-    // On-Device ONNX Runtime 1.32.0 (NNAPI / QNN Hexagon NPU support for optional Depth Anything V2 Small)
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
-
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.26.0")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 }

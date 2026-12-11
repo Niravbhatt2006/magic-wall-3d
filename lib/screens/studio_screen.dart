@@ -97,11 +97,11 @@ class _StudioScreenState extends State<StudioScreen> {
 
   Future<void> _importCustomFont() async {
     if (_config == null) return;
-    final res = await FilePicker.platform.pickFiles(
+    final res = await FilePicker.pickFile(
       type: FileType.custom,
       allowedExtensions: ['ttf', 'otf'],
     );
-    final path = res?.files.single.path;
+    final path = res?.path;
     if (path == null) return;
 
     final loader = FontLoader('CustomUserFont');
