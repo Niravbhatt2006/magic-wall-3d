@@ -20,7 +20,7 @@ class MagicWall3DApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Magic Wall 3D v2',
+      title: 'Magic Wall 3D v3',
       debugShowCheckedModeBanner: false,
       themeMode: ThemeMode.dark,
       darkTheme: ThemeData(

@@ -76,9 +76,12 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                                 withContext(Dispatchers.Main) {
                                     result.success(
                                         mapOf(
+                                            "normalizedImagePath" to out.normalizedImagePath,
                                             "cutoutPath" to out.cutoutPath,
                                             "depthMapPath" to out.depthMapPath,
                                             "depthEngineUsed" to out.depthEngineUsed,
+                                            "imageWidth" to out.imageWidth,
+                                            "imageHeight" to out.imageHeight,
                                             "bounds" to mapOf(
                                                 "left" to out.left,
                                                 "top" to out.top,
@@ -98,19 +101,34 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                         }
                     }
 
-                    "getAmbientLux" -> {
-                        result.success(latestLuxNormalized)
+                    "getAmbientLux" -> result.success(latestLuxNormalized)
+
+                    "getAppCacheDir" -> result.success(applicationContext.filesDir.absolutePath)
+
+                    "saveGeminiApiKey" -> {
+                        val k = call.argument<String>("apiKey") ?: ""
+                        applicationContext
+                            .getSharedPreferences(MagicWall3DService.PREFS_NAME, Context.MODE_PRIVATE)
+                            .edit()
+                            .putString("gemini_api_key", k)
+                            .apply()
+                        result.success(true)
+                    }
+
+                    "loadGeminiApiKey" -> {
+                        val k = applicationContext
+                            .getSharedPreferences(MagicWall3DService.PREFS_NAME, Context.MODE_PRIVATE)
+                            .getString("gemini_api_key", "") ?: ""
+                        result.success(k)
                     }
 
                     "syncLiveWallpaperConfig" -> {
-                        val configJson = call.argument<String>("configJson") ?: ""
-                        saveConfig(configJson)
+                        saveConfig(call.argument<String>("configJson") ?: "")
                         result.success(true)
                     }
 
                     "applyLiveWallpaper" -> {
-                        val configJson = call.argument<String>("configJson") ?: ""
-                        saveConfig(configJson)
+                        saveConfig(call.argument<String>("configJson") ?: "")
                         try {
                             val intent = Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {
                                 putExtra(
@@ -121,8 +139,7 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                             startActivity(intent)
                             result.success(true)
                         } catch (_: Exception) {
-                            val fallback = Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER)
-                            startActivity(fallback)
+                            startActivity(Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
                             result.success(true)
                         }
                     }
@@ -145,17 +162,12 @@ class MainActivity : FlutterActivity(), SensorEventListener {
 
                                 if (rawBg != null) {
                                     val graded = MagicWall3DService.prebakeBlurredBackground(rawBg, blurSigma, lutPreset)
-
-                                    // Selective Ultra HDR Gainmap (Android 14+ / One UI 6.1-9.0 on S23 Ultra!)
                                     if (wantHdr && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                                        val depthBmp = if (depthPath.isNotEmpty() && File(depthPath).exists()) {
-                                            BitmapFactory.decodeFile(depthPath)
-                                        } else null
+                                        val depthBmp = if (depthPath.isNotEmpty() && File(depthPath).exists()) BitmapFactory.decodeFile(depthPath) else null
                                         attachSaliencyGainmap(graded, depthBmp)
                                         depthBmp?.recycle()
                                         hdrMode = "Ultra HDR (ISO 21496-1)"
                                     }
-
                                     FileOutputStream(gradedFile).use { fos ->
                                         graded.compress(Bitmap.CompressFormat.JPEG, 96, fos)
                                     }
@@ -176,13 +188,7 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                                 gradedFile.delete()
 
                                 withContext(Dispatchers.Main) {
-                                    result.success(
-                                        mapOf(
-                                            "wallpaperUri" to bgUri,
-                                            "cutoutUri" to fgUri,
-                                            "hdrMode" to hdrMode
-                                        )
-                                    )
+                                    result.success(mapOf("wallpaperUri" to bgUri, "cutoutUri" to fgUri, "hdrMode" to hdrMode))
                                 }
                             } catch (e: Exception) {
                                 withContext(Dispatchers.Main) {
@@ -197,10 +203,6 @@ class MainActivity : FlutterActivity(), SensorEventListener {
             }
     }
 
-    /**
-     * Generates a selective Ultra HDR Gain Map targeting foreground highlights
-     * so Galaxy S23 Ultra's 1750-nit AMOLED lifts luminous highlights while preserving OLED blacks.
-     */
     private fun attachSaliencyGainmap(target: Bitmap, depthMap: Bitmap?) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
         val gw = (target.width / 4).coerceAtLeast(64)
@@ -219,7 +221,6 @@ class MainActivity : FlutterActivity(), SensorEventListener {
             val p = srcPx[i]
             val luma = (0.299f * Color.red(p) + 0.587f * Color.green(p) + 0.114f * Color.blue(p)) / 255f
             val depthBoost = if (scaledDepth != null) (Color.red(depthPx[i]) / 255f) else 0.7f
-            // Boost only bright highlights on/near the subject into HDR headroom
             val gain = ((luma - 0.52f).coerceAtLeast(0f) * 2.1f * (0.45f + 0.55f * depthBoost)).coerceIn(0f, 1f)
             val byteVal = (gain * 255f).toInt()
             alphaPx[i] = Color.argb(byteVal, byteVal, byteVal, byteVal)
@@ -227,7 +228,7 @@ class MainActivity : FlutterActivity(), SensorEventListener {
         gainContents.setPixels(alphaPx, 0, gw, 0, 0, gw, gh)
 
         val gainmap = Gainmap(gainContents).apply {
-            setRatioMax(3.0f, 3.0f, 3.0f) // Up to 3x linear HDR highlight boost
+            setRatioMax(3.0f, 3.0f, 3.0f)
             setRatioMin(1.0f, 1.0f, 1.0f)
             setDisplayRatioForFullHdr(3.0f)
             setMinDisplayRatioForHdrTransition(1.0f)
@@ -251,17 +252,11 @@ class MainActivity : FlutterActivity(), SensorEventListener {
             put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
             put(MediaStore.Images.Media.MIME_TYPE, mimeType)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(
-                    MediaStore.Images.Media.RELATIVE_PATH,
-                    "${Environment.DIRECTORY_PICTURES}/MagicWall3D"
-                )
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/MagicWall3D")
             }
         }
-        val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-            ?: return ""
-        contentResolver.openOutputStream(uri)?.use { out ->
-            file.inputStream().use { input -> input.copyTo(out) }
-        }
+        val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return ""
+        contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { input -> input.copyTo(out) } }
         return uri.toString()
     }
 }

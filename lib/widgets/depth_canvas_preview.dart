@@ -9,14 +9,20 @@ import 'package:sensors_plus/sensors_plus.dart';
 import '../models/depth_wallpaper_config.dart';
 import '../services/native_depth_bridge.dart';
 
+enum CanvasDragTarget { clock, subject, background }
+
 class DepthCanvasPreview extends StatefulWidget {
   final DepthWallpaperConfig config;
-  final ValueChanged<Offset> onClockDragDelta;
+  final CanvasDragTarget dragTarget;
+  final ValueChanged<Offset> onDragDelta;
+  final ValueChanged<double>? onPinchScale;
 
   const DepthCanvasPreview({
     super.key,
     required this.config,
-    required this.onClockDragDelta,
+    required this.dragTarget,
+    required this.onDragDelta,
+    this.onPinchScale,
   });
 
   @override
@@ -37,6 +43,7 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
   double _ambientLux = 0.5;
   Offset _touchNorm = const Offset(0.5, 0.5);
   double _touchRipple = 0.0;
+  double _lastScale = 1.0;
 
   ui.FragmentProgram? _program;
   ui.Image? _colorImage;
@@ -74,8 +81,8 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
 
     _gyroSub = gyroscopeEventStream().listen((event) {
       if (!mounted) return;
-      _tiltX = (_tiltX * 0.88 + event.y * 0.15).clamp(-1.0, 1.0);
-      _tiltY = (_tiltY * 0.88 + event.x * 0.15).clamp(-1.0, 1.0);
+      _tiltX = (_tiltX * 0.88 + event.y * 0.14).clamp(-1.0, 1.0);
+      _tiltY = (_tiltY * 0.88 + event.x * 0.14).clamp(-1.0, 1.0);
     }, onError: (_) {});
   }
 
@@ -93,9 +100,7 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
       final prog =
           await ui.FragmentProgram.fromAsset('shaders/magic_depth_25d.frag');
       if (mounted) setState(() => _program = prog);
-    } catch (_) {
-      // Fallback safely to multi-layer Flutter renderer if shader unavailable
-    }
+    } catch (_) {}
   }
 
   Future<void> _loadTextures() async {
@@ -135,93 +140,150 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
     super.dispose();
   }
 
-  TextStyle _resolveClockTextStyle(double fontSize, Color color) {
+  TextStyle _resolveFont(double size, Color color,
+      {FontWeight weight = FontWeight.w700}) {
     final cfg = widget.config;
-    if (cfg.clockPreset == ClockStylePreset.customTtf &&
-        cfg.customFontPath != null) {
+    if (cfg.customFontPath != null && cfg.fontFamily == 'CustomUserFont') {
       return TextStyle(
         fontFamily: 'CustomUserFont',
-        fontSize: fontSize,
+        fontSize: size,
         color: color,
         letterSpacing: cfg.clockLetterSpacing,
-        height: 0.92,
+        height: 0.90,
       );
     }
+
     switch (cfg.fontFamily) {
       case 'Playfair Display':
         return GoogleFonts.playfairDisplay(
-          fontSize: fontSize,
-          fontWeight: FontWeight.w700,
-          color: color,
-          letterSpacing: cfg.clockLetterSpacing,
-          height: 0.92,
-        );
+            fontSize: size,
+            fontWeight: weight,
+            color: color,
+            letterSpacing: cfg.clockLetterSpacing,
+            height: 0.90);
       case 'Cinzel':
         return GoogleFonts.cinzel(
-          fontSize: fontSize,
-          fontWeight: FontWeight.w700,
-          color: color,
-          letterSpacing: cfg.clockLetterSpacing,
-          height: 0.94,
-        );
+            fontSize: size,
+            fontWeight: weight,
+            color: color,
+            letterSpacing: cfg.clockLetterSpacing,
+            height: 0.92);
       case 'Outfit':
         return GoogleFonts.outfit(
-          fontSize: fontSize,
-          fontWeight: FontWeight.w800,
-          color: color,
-          letterSpacing: cfg.clockLetterSpacing,
-          height: 0.90,
-        );
+            fontSize: size,
+            fontWeight: FontWeight.w800,
+            color: color,
+            letterSpacing: cfg.clockLetterSpacing,
+            height: 0.88);
       case 'Anton':
         return GoogleFonts.anton(
-          fontSize: fontSize,
-          color: color,
-          letterSpacing: cfg.clockLetterSpacing,
-          height: 0.90,
-        );
+            fontSize: size,
+            color: color,
+            letterSpacing: cfg.clockLetterSpacing,
+            height: 0.88);
       case 'Syne':
         return GoogleFonts.syne(
-          fontSize: fontSize,
-          fontWeight: FontWeight.w800,
-          color: color,
-          letterSpacing: cfg.clockLetterSpacing,
-          height: 0.90,
-        );
+            fontSize: size,
+            fontWeight: FontWeight.w800,
+            color: color,
+            letterSpacing: cfg.clockLetterSpacing,
+            height: 0.88);
+      case 'Bebas Neue':
+        return GoogleFonts.bebasNeue(
+            fontSize: size * 1.15,
+            color: color,
+            letterSpacing: cfg.clockLetterSpacing + 1.0,
+            height: 0.86);
+      case 'Oswald':
+        return GoogleFonts.oswald(
+            fontSize: size,
+            fontWeight: FontWeight.w700,
+            color: color,
+            letterSpacing: cfg.clockLetterSpacing,
+            height: 0.88);
+      case 'Bodoni Moda':
+        return GoogleFonts.bodoniModa(
+            fontSize: size,
+            fontWeight: FontWeight.w800,
+            color: color,
+            letterSpacing: cfg.clockLetterSpacing,
+            height: 0.90);
+      case 'Orbitron':
+        return GoogleFonts.orbitron(
+            fontSize: size * 0.82,
+            fontWeight: FontWeight.w700,
+            color: color,
+            letterSpacing: cfg.clockLetterSpacing + 2.0,
+            height: 0.92);
+      case 'Montserrat':
+        return GoogleFonts.montserrat(
+            fontSize: size * 0.92,
+            fontWeight: FontWeight.w800,
+            color: color,
+            letterSpacing: cfg.clockLetterSpacing,
+            height: 0.90);
+      case 'Abril Fatface':
+        return GoogleFonts.abrilFatface(
+            fontSize: size,
+            color: color,
+            letterSpacing: cfg.clockLetterSpacing,
+            height: 0.90);
       case 'Space Grotesk':
       default:
         return GoogleFonts.spaceGrotesk(
-          fontSize: fontSize,
-          fontWeight: FontWeight.w700,
-          color: color,
-          letterSpacing: cfg.clockLetterSpacing,
-          height: 0.92,
-        );
+            fontSize: size,
+            fontWeight: weight,
+            color: color,
+            letterSpacing: cfg.clockLetterSpacing,
+            height: 0.90);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final cfg = widget.config;
-    final parallaxPx = 22.0 * cfg.parallaxStrength;
+    final parallaxPx = 18.0 * cfg.parallaxStrength;
     final fgShift =
-        Offset(_tiltX * parallaxPx * 1.35, _tiltY * parallaxPx * 1.35);
+        Offset(_tiltX * parallaxPx * 1.30, _tiltY * parallaxPx * 1.30);
 
-    final timeString = cfg.is24HourFormat
-        ? DateFormat('HH:mm').format(_now)
-        : DateFormat('hh:mm').format(_now);
-    final dateString = DateFormat(cfg.dateFormat).format(_now).toUpperCase();
+    final hourStr = cfg.is24HourFormat
+        ? DateFormat('HH').format(_now)
+        : DateFormat('hh').format(_now);
+    final minStr = DateFormat('mm').format(_now);
+    final timeStr = '$hourStr:$minStr';
+    final dateStr = DateFormat(cfg.dateFormat).format(_now).toUpperCase();
+    final dayOnlyStr = DateFormat('EEEE').format(_now).toUpperCase();
+    final shortDateStr = DateFormat('d MMM yyyy').format(_now).toUpperCase();
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final w = constraints.maxWidth;
         final h = constraints.maxHeight;
-        final baseFontSize = (w * 0.255) * cfg.clockScale;
+        final baseFontSize = (w * 0.245) * cfg.clockScale;
 
         final useGpuShader =
             _program != null && _colorImage != null && _depthImage != null;
 
+        final clockLayer = _buildClockAndDateLayer(
+          w: w,
+          h: h,
+          baseFontSize: baseFontSize,
+          hourStr: hourStr,
+          minStr: minStr,
+          timeStr: timeStr,
+          dateStr: dateStr,
+          dayOnlyStr: dayOnlyStr,
+          shortDateStr: shortDateStr,
+        );
+
+        final subjectLayer = _buildSubjectCutoutLayer(
+          w: w,
+          h: h,
+          fgShift: fgShift,
+        );
+
         return ClipRRect(
-          borderRadius: BorderRadius.circular(32),
+          borderRadius: BorderRadius.circular(30),
           child: GestureDetector(
             onTapDown: (details) {
               if (!cfg.enableTouchRipple) return;
@@ -233,15 +295,25 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
                 _touchRipple = 1.0;
               });
             },
-            onPanUpdate: (details) {
-              widget.onClockDragDelta(
-                Offset(details.delta.dx / w, details.delta.dy / h),
-              );
+            onScaleStart: (_) => _lastScale = 1.0,
+            onScaleUpdate: (details) {
+              if (details.pointerCount >= 2 && widget.onPinchScale != null) {
+                final scaleDelta = details.scale / _lastScale;
+                _lastScale = details.scale;
+                widget.onPinchScale!(scaleDelta);
+              } else {
+                widget.onDragDelta(Offset(
+                  details.focalPointDelta.dx / w,
+                  details.focalPointDelta.dy / h,
+                ));
+              }
             },
             child: Stack(
               fit: StackFit.expand,
               children: [
-                // LAYER 1: 2.5D Impeller GPU Shader (POM + Normal Relighting + Volumetric Mist)
+                // ---------------------------------------------------------
+                // LAYER 1: Aspect-Ratio-Exact 2.5D GPU Shader Background
+                // ---------------------------------------------------------
                 ColorFiltered(
                   colorFilter: ColorFilter.matrix(
                     SplitGradingLuts.matrixFor(cfg.backgroundLut),
@@ -268,11 +340,19 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
                               touchRipple:
                                   cfg.enableTouchRipple ? _touchRipple : 0.0,
                               accentColor: Color(cfg.clockAccentColor),
+                              bgZoom: cfg.bgZoom,
+                              bgPan: Offset(cfg.bgOffsetX, cfg.bgOffsetY),
                             ),
                           )
-                        : Image.file(
-                            File(cfg.originalImagePath),
-                            fit: BoxFit.cover,
+                        : Transform.translate(
+                            offset: Offset(w * cfg.bgOffsetX, h * cfg.bgOffsetY),
+                            child: Transform.scale(
+                              scale: cfg.bgZoom,
+                              child: Image.file(
+                                File(cfg.originalImagePath),
+                                fit: BoxFit.cover,
+                              ),
+                            ),
                           ),
                   ),
                 ),
@@ -282,118 +362,61 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
                     color: Colors.black.withValues(alpha: cfg.backgroundDimming),
                   ),
 
-                // LAYER 2: Adaptive Refractive Glass Clock & Date Midplane
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: h * cfg.clockOffsetY,
-                  child: Transform.translate(
-                    offset: Offset(w * cfg.clockOffsetX, 0),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          dateString,
-                          style: GoogleFonts.spaceGrotesk(
-                            fontSize: (w * 0.036).clamp(11.0, 18.0),
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 2.2,
-                            color: Color(cfg.clockAccentColor)
-                                .withValues(alpha: 0.92),
-                            shadows: [
-                              Shadow(
-                                blurRadius: 8,
-                                color: Colors.black.withValues(alpha: 0.45),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Transform.scale(
-                          scaleY: cfg.clockStretchY,
-                          child: _buildClockTypography(timeString, baseFontSize),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+                // ---------------------------------------------------------
+                // LAYER 2 & 3: Dynamic Z-Order (Clock Front vs 3D Depth!)
+                // ---------------------------------------------------------
+                if (cfg.clockInFront) ...[
+                  if (subjectLayer != null) subjectLayer,
+                  clockLayer,
+                ] else ...[
+                  clockLayer,
+                  if (subjectLayer != null) subjectLayer,
+                ],
 
-                // LAYER 3: AI-Segmented Subject Foreground Cutout (Crisp Depth Occlusion)
-                if (cfg.enableDepthOcclusion &&
-                    cfg.foregroundCutoutPath.isNotEmpty)
+                // ---------------------------------------------------------
+                // LAYER 4: Optional Aesthetic Frame / Border Overlay
+                // ---------------------------------------------------------
+                if (cfg.frameStyle != FrameStylePreset.none)
                   IgnorePointer(
-                    child: Transform.scale(
-                      scale: 1.0 + (0.08 * cfg.parallaxStrength),
-                      child: Transform.translate(
-                        offset: fgShift,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            if (cfg.subjectRimGlowIntensity > 0.02)
-                              ImageFiltered(
-                                imageFilter: ui.ImageFilter.blur(
-                                  sigmaX: 12 * cfg.subjectRimGlowIntensity,
-                                  sigmaY: 12 * cfg.subjectRimGlowIntensity,
-                                ),
-                                child: ColorFiltered(
-                                  colorFilter: ColorFilter.mode(
-                                    Color(cfg.subjectRimGlowColor).withValues(
-                                      alpha: 0.48 * cfg.subjectRimGlowIntensity,
-                                    ),
-                                    BlendMode.srcIn,
-                                  ),
-                                  child: Image.file(
-                                    File(cfg.foregroundCutoutPath),
-                                    fit: BoxFit.cover,
-                                  ),
-                                ),
-                              ),
-                            ColorFiltered(
-                              colorFilter: ColorFilter.matrix(
-                                _subjectColorMatrix(
-                                  cfg.subjectVibrance,
-                                  cfg.subjectExposure,
-                                ),
-                              ),
-                              child: Image.file(
-                                File(cfg.foregroundCutoutPath),
-                                fit: BoxFit.cover,
-                              ),
-                            ),
-                          ],
-                        ),
+                    child: CustomPaint(
+                      painter: _FrameOverlayPainter(
+                        style: cfg.frameStyle,
+                        color: Color(cfg.frameColor),
+                        thickness: cfg.frameThickness,
                       ),
                     ),
                   ),
 
-                // Top One UI 9.0 Preview Status Pill
+                // Top status pill
                 Positioned(
-                  top: 12,
-                  left: 18,
-                  right: 18,
+                  top: 10,
+                  left: 16,
+                  right: 16,
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Icon(Icons.lock_outline,
-                          size: 14, color: Colors.white70),
+                          size: 13, color: Colors.white70),
                       Container(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
-                          color: Colors.black45,
+                          color: Colors.black54,
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
-                          '${cfg.detectedArchetype} • ${useGpuShader ? "2.5D GPU" : "Depth"}',
+                          cfg.clockInFront
+                              ? 'Clock: FRONT • Drag ${_dragLabel()}'
+                              : '3D Depth • Drag ${_dragLabel()}',
                           style: const TextStyle(
-                            fontSize: 10,
+                            fontSize: 9.5,
                             color: Colors.white70,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
                       const Icon(Icons.battery_5_bar,
-                          size: 16, color: Colors.white70),
+                          size: 15, color: Colors.white70),
                     ],
                   ),
                 ),
@@ -405,67 +428,382 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
     );
   }
 
-  Widget _buildClockTypography(String timeString, double fontSize) {
-    final cfg = widget.config;
-    final fillColor =
-        Color(cfg.clockPrimaryColor).withValues(alpha: cfg.clockOpacity);
+  String _dragLabel() {
+    switch (widget.dragTarget) {
+      case CanvasDragTarget.clock:
+        return 'Clock';
+      case CanvasDragTarget.subject:
+        return 'Subject';
+      case CanvasDragTarget.background:
+        return 'Photo';
+    }
+  }
 
-    final baseStyle = _resolveClockTextStyle(fontSize, fillColor).copyWith(
-      shadows: cfg.clockShadowStrength > 0
-          ? [
-              Shadow(
-                blurRadius: 24 * cfg.clockShadowStrength,
-                offset: const Offset(0, 6),
-                color: Colors.black
-                    .withValues(alpha: 0.55 * cfg.clockShadowStrength),
-              ),
-            ]
-          : null,
+  Widget? _buildSubjectCutoutLayer({
+    required double w,
+    required double h,
+    required Offset fgShift,
+  }) {
+    final cfg = widget.config;
+    if (!cfg.enableDepthOcclusion || cfg.foregroundCutoutPath.isEmpty) {
+      return null;
+    }
+
+    // Subject follows background transform + its own independent zoom & offset!
+    final totalScale = cfg.bgZoom * cfg.subjectScale;
+    final totalOffset = Offset(
+      w * (cfg.bgOffsetX + cfg.subjectOffsetX) + fgShift.dx,
+      h * (cfg.bgOffsetY + cfg.subjectOffsetY) + fgShift.dy,
     );
 
-    final textStack = Stack(
-      alignment: Alignment.center,
+    return IgnorePointer(
+      child: Transform.translate(
+        offset: totalOffset,
+        child: Transform.scale(
+          scale: totalScale,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (cfg.subjectRimGlowIntensity > 0.02)
+                ImageFiltered(
+                  imageFilter: ui.ImageFilter.blur(
+                    sigmaX: 11 * cfg.subjectRimGlowIntensity,
+                    sigmaY: 11 * cfg.subjectRimGlowIntensity,
+                  ),
+                  child: ColorFiltered(
+                    colorFilter: ColorFilter.mode(
+                      Color(cfg.subjectRimGlowColor).withValues(
+                        alpha: 0.45 * cfg.subjectRimGlowIntensity,
+                      ),
+                      BlendMode.srcIn,
+                    ),
+                    child: Image.file(
+                      File(cfg.foregroundCutoutPath),
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                ),
+              ColorFiltered(
+                colorFilter: ColorFilter.matrix(
+                  _subjectColorMatrix(cfg.subjectVibrance, cfg.subjectExposure),
+                ),
+                child: Image.file(
+                  File(cfg.foregroundCutoutPath),
+                  fit: BoxFit.cover,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildClockAndDateLayer({
+    required double w,
+    required double h,
+    required double baseFontSize,
+    required String hourStr,
+    required String minStr,
+    required String timeStr,
+    required String dateStr,
+    required String dayOnlyStr,
+    required String shortDateStr,
+  }) {
+    final cfg = widget.config;
+    final dateWidget = cfg.dateStyle == DateStylePreset.hidden
+        ? const SizedBox.shrink()
+        : _buildStyledDate(w, dateStr, dayOnlyStr, shortDateStr);
+
+    final clockWidget = Transform.scale(
+      scaleY: cfg.clockStretchY,
+      child: _buildStyledClock(w, baseFontSize, hourStr, minStr, timeStr),
+    );
+
+    return Stack(
       children: [
-        if (cfg.clockOutlineWidth > 0)
-          Text(
-            timeString,
-            style: _resolveClockTextStyle(fontSize, fillColor).copyWith(
-              foreground: Paint()
-                ..style = PaintingStyle.stroke
-                ..strokeWidth = cfg.clockOutlineWidth * 2.2
-                ..color = Color(cfg.clockAccentColor).withValues(alpha: 0.85),
+        if (cfg.datePosition == DatePosition.topHeader &&
+            cfg.dateStyle != DateStylePreset.hidden)
+          Positioned(
+            top: h * 0.075,
+            left: 16,
+            right: 16,
+            child: Center(child: dateWidget),
+          ),
+        Positioned(
+          left: 0,
+          right: 0,
+          top: h * cfg.clockOffsetY,
+          child: Transform.translate(
+            offset: Offset(w * cfg.clockOffsetX, 0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (cfg.datePosition == DatePosition.aboveClock) ...[
+                  dateWidget,
+                  const SizedBox(height: 6),
+                ],
+                clockWidget,
+                if (cfg.datePosition == DatePosition.belowClock) ...[
+                  const SizedBox(height: 8),
+                  dateWidget,
+                ],
+              ],
             ),
           ),
-        Text(timeString, style: baseStyle),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStyledDate(
+      double w, String dateStr, String dayOnlyStr, String shortDateStr) {
+    final cfg = widget.config;
+    final size = (w * 0.036 * cfg.dateScale).clamp(9.0, 24.0);
+    final dColor = Color(cfg.dateColor).withValues(alpha: 0.94);
+    final baseStyle = GoogleFonts.spaceGrotesk(
+      fontSize: size,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 2.0,
+      color: dColor,
+      shadows: [
+        Shadow(blurRadius: 8, color: Colors.black.withValues(alpha: 0.55)),
       ],
     );
 
-    if (cfg.clockPreset == ClockStylePreset.frostedGlass &&
-        cfg.clockGlassBlur > 0) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(24),
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(
-            sigmaX: cfg.clockGlassBlur,
-            sigmaY: cfg.clockGlassBlur,
+    switch (cfg.dateStyle) {
+      case DateStylePreset.frostedPill:
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(20),
+          child: BackdropFilter(
+            filter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.28),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                    color: dColor.withValues(alpha: 0.45), width: 1.0),
+              ),
+              child: Text(dateStr, style: baseStyle),
+            ),
           ),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.24),
-                width: 1.0,
+        );
+      case DateStylePreset.accentDivider:
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+                width: 18, height: 1.5, color: dColor.withValues(alpha: 0.7)),
+            const SizedBox(width: 8),
+            Text(dateStr, style: baseStyle),
+            const SizedBox(width: 8),
+            Container(
+                width: 18, height: 1.5, color: dColor.withValues(alpha: 0.7)),
+          ],
+        );
+      case DateStylePreset.editorialPair:
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(dayOnlyStr,
+                style: baseStyle.copyWith(
+                    fontSize: size * 1.28, letterSpacing: 3.2)),
+            Text(shortDateStr,
+                style: baseStyle.copyWith(
+                    fontSize: size * 0.80,
+                    color: dColor.withValues(alpha: 0.75))),
+          ],
+        );
+      case DateStylePreset.outlinedTag:
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          decoration: BoxDecoration(
+            border: Border.all(color: dColor, width: 1.2),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Text(dateStr, style: baseStyle),
+        );
+      case DateStylePreset.hidden:
+        return const SizedBox.shrink();
+      case DateStylePreset.minimalCaps:
+        return Text(dateStr, style: baseStyle);
+    }
+  }
+
+  Widget _buildStyledClock(double w, double fontSize, String hourStr,
+      String minStr, String timeStr) {
+    final cfg = widget.config;
+    final pColor =
+        Color(cfg.clockPrimaryColor).withValues(alpha: cfg.clockOpacity);
+    final aColor = Color(cfg.clockAccentColor);
+
+    Widget renderDigits(String text, double sz, {Color? overrideColor}) {
+      final col = overrideColor ?? pColor;
+      final shadows = cfg.clockLayout == ClockLayoutStyle.neonGlow
+          ? [
+              Shadow(blurRadius: 18, color: aColor.withValues(alpha: 0.95)),
+              Shadow(blurRadius: 34, color: col.withValues(alpha: 0.75)),
+            ]
+          : (cfg.clockShadowStrength > 0
+              ? [
+                  Shadow(
+                    blurRadius: 22 * cfg.clockShadowStrength,
+                    offset: const Offset(0, 5),
+                    color: Colors.black
+                        .withValues(alpha: 0.58 * cfg.clockShadowStrength),
+                  )
+                ]
+              : null);
+
+      final isHollow = cfg.clockLayout == ClockLayoutStyle.hollowOutline;
+      final strokeW = cfg.clockLayout == ClockLayoutStyle.neonGlow
+          ? 2.4
+          : (isHollow ? 2.6 : cfg.clockOutlineWidth);
+
+      Widget fillText = Text(
+        text,
+        style: _resolveFont(
+          sz,
+          isHollow ? Colors.transparent : col,
+          weight: cfg.clockLayout == ClockLayoutStyle.swissMinimal
+              ? FontWeight.w300
+              : FontWeight.w800,
+        ).copyWith(shadows: shadows),
+      );
+
+      if (cfg.clockLayout == ClockLayoutStyle.gradientLuxury) {
+        fillText = ShaderMask(
+          shaderCallback: (bounds) => LinearGradient(
+            colors: [col, aColor],
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+          ).createShader(bounds),
+          child: Text(text, style: _resolveFont(sz, Colors.white)),
+        );
+      }
+
+      return Stack(
+        alignment: Alignment.center,
+        children: [
+          if (strokeW > 0.1)
+            Text(
+              text,
+              style: _resolveFont(sz, col).copyWith(
+                foreground: Paint()
+                  ..style = PaintingStyle.stroke
+                  ..strokeWidth = strokeW * 2.0
+                  ..color = isHollow ? col : aColor.withValues(alpha: 0.9),
               ),
             ),
-            child: textStack,
-          ),
-        ),
+          if (!isHollow) fillText,
+        ],
       );
     }
 
-    return textStack;
+    switch (cfg.clockLayout) {
+      case ClockLayoutStyle.stackedGiant:
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            renderDigits(hourStr, fontSize * 1.12),
+            Transform.translate(
+              offset: Offset(0, -fontSize * 0.12),
+              child: renderDigits(minStr, fontSize * 1.12,
+                  overrideColor: aColor.withValues(alpha: cfg.clockOpacity)),
+            ),
+          ],
+        );
+
+      case ClockLayoutStyle.magazineOffset:
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Transform.translate(
+              offset: Offset(-w * 0.12, 0),
+              child: renderDigits(hourStr, fontSize * 1.05),
+            ),
+            Transform.translate(
+              offset: Offset(w * 0.12, -fontSize * 0.18),
+              child: renderDigits(minStr, fontSize * 1.05,
+                  overrideColor: aColor.withValues(alpha: cfg.clockOpacity)),
+            ),
+          ],
+        );
+
+      case ClockLayoutStyle.splitFrame:
+        return Padding(
+          padding: EdgeInsets.symmetric(horizontal: w * 0.05),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              renderDigits(hourStr, fontSize * 0.92),
+              renderDigits(minStr, fontSize * 0.92,
+                  overrideColor: aColor.withValues(alpha: cfg.clockOpacity)),
+            ],
+          ),
+        );
+
+      case ClockLayoutStyle.verticalSide:
+        return Align(
+          alignment: Alignment.centerRight,
+          child: Padding(
+            padding: EdgeInsets.only(right: w * 0.08),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ...hourStr.split('').map((c) => renderDigits(c, fontSize * 0.72)),
+                Container(
+                    width: 18,
+                    height: 2,
+                    margin: const EdgeInsets.symmetric(vertical: 4),
+                    color: aColor),
+                ...minStr.split('').map((c) => renderDigits(c, fontSize * 0.72,
+                    overrideColor: aColor.withValues(alpha: cfg.clockOpacity))),
+              ],
+            ),
+          ),
+        );
+
+      case ClockLayoutStyle.glassCard:
+        final blur = cfg.clockGlassBlur > 0 ? cfg.clockGlassBlur : 14.0;
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: BackdropFilter(
+            filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.28), width: 1.2),
+              ),
+              child: renderDigits(timeStr, fontSize * 0.92),
+            ),
+          ),
+        );
+
+      case ClockLayoutStyle.swissMinimal:
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            renderDigits(timeStr, fontSize * 0.92),
+            Container(
+              width: w * 0.28,
+              height: 2.0,
+              margin: const EdgeInsets.only(top: 6),
+              color: aColor,
+            ),
+          ],
+        );
+
+      case ClockLayoutStyle.neonGlow:
+      case ClockLayoutStyle.hollowOutline:
+      case ClockLayoutStyle.gradientLuxury:
+      case ClockLayoutStyle.classicWide:
+        return renderDigits(timeStr, fontSize);
+    }
   }
 
   List<double> _subjectColorMatrix(double vibrance, double exposure) {
@@ -483,6 +821,135 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
   }
 }
 
+class _FrameOverlayPainter extends CustomPainter {
+  final FrameStylePreset style;
+  final Color color;
+  final double thickness;
+
+  _FrameOverlayPainter({
+    required this.style,
+    required this.color,
+    required this.thickness,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final sw = (1.6 * thickness).clamp(0.8, 6.0);
+
+    switch (style) {
+      case FrameStylePreset.none:
+        return;
+      case FrameStylePreset.hairlineMuseum:
+        final p = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = sw
+          ..color = color.withValues(alpha: 0.78);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(14, 14, w - 28, h - 28),
+            const Radius.circular(20),
+          ),
+          p,
+        );
+        break;
+      case FrameStylePreset.doubleGallery:
+        final p1 = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = sw
+          ..color = color.withValues(alpha: 0.82);
+        final p2 = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = sw * 0.6
+          ..color = color.withValues(alpha: 0.45);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromLTWH(12, 12, w - 24, h - 24), const Radius.circular(22)),
+          p1,
+        );
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromLTWH(20, 20, w - 40, h - 40), const Radius.circular(16)),
+          p2,
+        );
+        break;
+      case FrameStylePreset.frostedBezel:
+        final p = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 10 * thickness
+          ..color = color.withValues(alpha: 0.22);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromLTWH(6, 6, w - 12, h - 12), const Radius.circular(26)),
+          p,
+        );
+        break;
+      case FrameStylePreset.neonOledEdge:
+        final glow = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = sw * 3.5
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8)
+          ..color = color.withValues(alpha: 0.85);
+        final core = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = sw
+          ..color = Colors.white.withValues(alpha: 0.92);
+        final rrect = RRect.fromRectAndRadius(
+            Rect.fromLTWH(8, 8, w - 16, h - 16), const Radius.circular(24));
+        canvas.drawRRect(rrect, glow);
+        canvas.drawRRect(rrect, core);
+        break;
+      case FrameStylePreset.cornerViewfinder:
+        final p = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = sw * 1.4
+          ..strokeCap = StrokeCap.round
+          ..color = color.withValues(alpha: 0.85);
+        const pad = 18.0;
+        const len = 24.0;
+        // Top-left
+        canvas.drawLine(const Offset(pad, pad), const Offset(pad + len, pad), p);
+        canvas.drawLine(const Offset(pad, pad), const Offset(pad, pad + len), p);
+        // Top-right
+        canvas.drawLine(Offset(w - pad, pad), Offset(w - pad - len, pad), p);
+        canvas.drawLine(Offset(w - pad, pad), Offset(w - pad, pad + len), p);
+        // Bottom-left
+        canvas.drawLine(Offset(pad, h - pad), Offset(pad + len, h - pad), p);
+        canvas.drawLine(Offset(pad, h - pad), Offset(pad, h - pad - len), p);
+        // Bottom-right
+        canvas.drawLine(
+            Offset(w - pad, h - pad), Offset(w - pad - len, h - pad), p);
+        canvas.drawLine(
+            Offset(w - pad, h - pad), Offset(w - pad, h - pad - len), p);
+        break;
+      case FrameStylePreset.polaroidCard:
+        final p = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 14 * thickness
+          ..color = color.withValues(alpha: 0.90);
+        canvas.drawRect(Rect.fromLTWH(0, 0, w, h), p);
+        final bottomBar = Paint()..color = color.withValues(alpha: 0.90);
+        canvas.drawRect(Rect.fromLTWH(0, h - 36, w, 36), bottomBar);
+        break;
+      case FrameStylePreset.cinemaVignette:
+        final p = Paint()
+          ..shader = RadialGradient(
+            colors: [
+              Colors.transparent,
+              Colors.black.withValues(alpha: 0.55),
+            ],
+            stops: const [0.55, 1.0],
+          ).createShader(Rect.fromLTWH(0, 0, w, h));
+        canvas.drawRect(Rect.fromLTWH(0, 0, w, h), p);
+        break;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _FrameOverlayPainter oldDelegate) => true;
+}
+
 class _ImpellerDepth25DPainter extends CustomPainter {
   final ui.FragmentProgram program;
   final ui.Image colorImage;
@@ -496,6 +963,8 @@ class _ImpellerDepth25DPainter extends CustomPainter {
   final Offset touchNorm;
   final double touchRipple;
   final Color accentColor;
+  final double bgZoom;
+  final Offset bgPan;
 
   _ImpellerDepth25DPainter({
     required this.program,
@@ -510,33 +979,38 @@ class _ImpellerDepth25DPainter extends CustomPainter {
     required this.touchNorm,
     required this.touchRipple,
     required this.accentColor,
+    required this.bgZoom,
+    required this.bgPan,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
     final shader = program.fragmentShader();
-    // Float uniforms in exact declaration order
     shader.setFloat(0, size.width);
     shader.setFloat(1, size.height);
-    shader.setFloat(2, tilt.dx);
-    shader.setFloat(3, tilt.dy);
-    shader.setFloat(4, time);
-    shader.setFloat(5, ambientLux);
-    shader.setFloat(6, parallaxAmt);
-    shader.setFloat(7, relightAmt);
-    shader.setFloat(8, fogAmt);
-    shader.setFloat(9, touchNorm.dx);
-    shader.setFloat(10, touchNorm.dy);
-    shader.setFloat(11, touchRipple);
-    shader.setFloat(12, accentColor.r);
-    shader.setFloat(13, accentColor.g);
-    shader.setFloat(14, accentColor.b);
+    shader.setFloat(2, colorImage.width.toDouble());
+    shader.setFloat(3, colorImage.height.toDouble());
+    shader.setFloat(4, tilt.dx);
+    shader.setFloat(5, tilt.dy);
+    shader.setFloat(6, time);
+    shader.setFloat(7, ambientLux);
+    shader.setFloat(8, parallaxAmt);
+    shader.setFloat(9, relightAmt);
+    shader.setFloat(10, fogAmt);
+    shader.setFloat(11, touchNorm.dx);
+    shader.setFloat(12, touchNorm.dy);
+    shader.setFloat(13, touchRipple);
+    shader.setFloat(14, accentColor.r);
+    shader.setFloat(15, accentColor.g);
+    shader.setFloat(16, accentColor.b);
+    shader.setFloat(17, bgZoom);
+    shader.setFloat(18, bgPan.dx);
+    shader.setFloat(19, bgPan.dy);
 
     shader.setImageSampler(0, colorImage);
     shader.setImageSampler(1, depthImage);
 
-    final paint = Paint()..shader = shader;
-    canvas.drawRect(Offset.zero & size, paint);
+    canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
   }
 
   @override

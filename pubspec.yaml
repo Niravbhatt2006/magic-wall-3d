@@ -1,7 +1,7 @@
 name: magic_wall_3d
-description: Magic Wall 3D v2.0 - Cross-Platform AI 2.5D Depth, Real-Time 3D Normal Relighting, Ultra HDR & 120Hz AGSL Live Wallpaper Studio.
+description: Magic Wall 3D v3.0 - AI Vision Stylist, Built-in Wallpaper Gallery, 10 Clock Styles, 6 Date Styles, 8 Frames, Independent Subject Zoom/Resize & 120Hz AGSL 2.5D Live Wallpaper.
 publish_to: 'none'
-version: 2.0.0+2
+version: 3.0.0+3
 
 environment:
   sdk: '>=3.6.0 <4.0.0'
@@ -18,6 +18,7 @@ dependencies:
   sensors_plus: ^7.1.0
   image: ^4.3.0
   intl: ^0.20.1
+  http: ^1.7.0
 
 dev_dependencies:
   flutter_test:

@@ -24,20 +24,34 @@ class HarmonyPalette {
   });
 }
 
-/// Auto Color Harmony Engine using Google's Material HCT perceptual color space
-/// with strict WCAG >= 4.8:1 contrast locking against the actual clock backdrop.
 class ColorHarmonyEngine {
+  static const List<Color> manualSwatches = [
+    Color(0xFFFFFFFF),
+    Color(0xFF111216),
+    Color(0xFFFFD54F),
+    Color(0xFFFF8A65),
+    Color(0xFFFF4081),
+    Color(0xFFEA80FC),
+    Color(0xFF7C4DFF),
+    Color(0xFF40C4FF),
+    Color(0xFF64FFDA),
+    Color(0xFF69F0AE),
+    Color(0xFFE8D5B7),
+    Color(0xFFC5CAE9),
+    Color(0xFFFFAB91),
+    Color(0xFFCFD8DC),
+    Color(0xFFD50000),
+    Color(0xFF00E5FF),
+  ];
+
   static Future<List<HarmonyPalette>> analyzeImage(String imagePath) async {
     final bytes = await File(imagePath).readAsBytes();
     final decoded = img.decodeImage(bytes);
-    if (decoded == null) {
-      return _fallbackPalettes();
-    }
+    if (decoded == null) return _fallbackPalettes();
 
     final thumb = img.copyResize(decoded, width: 96);
     final allPixels = <int>[];
     final clockRegionPixels = <int>[];
-
     final clockTop = (thumb.height * 0.08).round();
     final clockBottom = (thumb.height * 0.38).round();
 
@@ -59,109 +73,83 @@ class ColorHarmonyEngine {
     for (final argb in clockRegionPixels) {
       toneSum += Hct.fromInt(argb).tone;
     }
-    final avgClockBackdropTone =
+    final avgTone =
         clockRegionPixels.isEmpty ? 40.0 : toneSum / clockRegionPixels.length;
-    final isDarkBackdrop = avgClockBackdropTone < 55.0;
+    final isDark = avgTone < 55.0;
 
-    final quantizerResult = await QuantizerCelebi().quantize(allPixels, 64);
-    final ranked = Score.score(quantizerResult.colorToCount, desired: 4);
-    final seedArgb = ranked.isNotEmpty ? ranked.first : 0xFF6750A4;
-    final secondaryArgb = ranked.length > 1 ? ranked[1] : seedArgb;
+    final quant = await QuantizerCelebi().quantize(allPixels, 64);
+    final ranked = Score.score(quant.colorToCount, desired: 4);
+    final seedHct = Hct.fromInt(ranked.isNotEmpty ? ranked.first : 0xFF6750A4);
+    final secHct =
+        Hct.fromInt(ranked.length > 1 ? ranked[1] : seedHct.toInt());
 
-    final seedHct = Hct.fromInt(seedArgb);
-    final secondaryHct = Hct.fromInt(secondaryArgb);
-
-    double safeTone(double preferredTone) {
-      final candidate = isDarkBackdrop
-          ? math.max(preferredTone, 86.0)
-          : math.min(preferredTone, 20.0);
-      final ratio = Contrast.ratioOfTones(candidate, avgClockBackdropTone);
-      if (ratio >= 4.8) return candidate;
-      return isDarkBackdrop ? 97.0 : 8.0;
+    double safeTone(double preferred) {
+      final candidate =
+          isDark ? math.max(preferred, 86.0) : math.min(preferred, 20.0);
+      if (Contrast.ratioOfTones(candidate, avgTone) >= 4.8) return candidate;
+      return isDark ? 97.0 : 8.0;
     }
 
-    final editorialPrimary = Hct.from(
-      seedHct.hue,
-      math.min(seedHct.chroma, 28.0),
-      safeTone(isDarkBackdrop ? 94.0 : 14.0),
-    );
-    final editorialAccent = Hct.from(
-      (seedHct.hue + 24.0) % 360.0,
-      math.max(seedHct.chroma, 42.0),
-      safeTone(isDarkBackdrop ? 86.0 : 22.0),
-    );
+    final editorialP =
+        Hct.from(seedHct.hue, math.min(seedHct.chroma, 28.0), safeTone(isDark ? 94.0 : 14.0));
+    final editorialA = Hct.from(
+        (seedHct.hue + 24.0) % 360.0, math.max(seedHct.chroma, 42.0), safeTone(isDark ? 86.0 : 22.0));
 
     final compHue = (seedHct.hue + 180.0) % 360.0;
-    final compPrimary = Hct.from(
-      compHue,
-      48.0,
-      safeTone(isDarkBackdrop ? 88.0 : 18.0),
-    );
-    final compAccent = Hct.from(
-      seedHct.hue,
-      56.0,
-      safeTone(isDarkBackdrop ? 92.0 : 15.0),
-    );
+    final compP = Hct.from(compHue, 50.0, safeTone(isDark ? 88.0 : 18.0));
+    final compA = Hct.from(seedHct.hue, 56.0, safeTone(isDark ? 92.0 : 15.0));
 
-    final monoPrimary = Hct.from(seedHct.hue, 4.0, isDarkBackdrop ? 98.0 : 10.0);
-    final monoAccent = Hct.from(secondaryHct.hue, 24.0, safeTone(88.0));
+    final monoP = Hct.from(seedHct.hue, 4.0, isDark ? 98.0 : 10.0);
+    final monoA = Hct.from(secHct.hue, 24.0, safeTone(88.0));
 
-    final neonHue = (secondaryHct.hue + 45.0) % 360.0;
-    final neonPrimary = Hct.from(
-      neonHue,
-      80.0,
-      safeTone(isDarkBackdrop ? 85.0 : 22.0),
-    );
+    final neonHue = (secHct.hue + 45.0) % 360.0;
+    final neonP = Hct.from(neonHue, 80.0, safeTone(isDark ? 85.0 : 22.0));
     final neonRim = Hct.from(neonHue, 88.0, 74.0);
 
     return [
       HarmonyPalette(
         name: 'Monet Editorial',
-        description: 'Perceptually matched to subject & contrast-locked',
-        clockPrimary: Color(editorialPrimary.toInt()),
-        clockAccent: Color(editorialAccent.toInt()),
-        rimGlow: Color(editorialAccent.toInt()),
-        contrastRatio:
-            Contrast.ratioOfTones(editorialPrimary.tone, avgClockBackdropTone),
-        isDarkClockBackground: isDarkBackdrop,
+        description: 'Matched to subject & WCAG contrast-locked',
+        clockPrimary: Color(editorialP.toInt()),
+        clockAccent: Color(editorialA.toInt()),
+        rimGlow: Color(editorialA.toInt()),
+        contrastRatio: Contrast.ratioOfTones(editorialP.tone, avgTone),
+        isDarkClockBackground: isDark,
       ),
       HarmonyPalette(
         name: 'Complementary Pop',
-        description: 'Opposite HCT hue for vibrant magazine separation',
-        clockPrimary: Color(compPrimary.toInt()),
-        clockAccent: Color(compAccent.toInt()),
-        rimGlow: Color(compPrimary.toInt()),
-        contrastRatio:
-            Contrast.ratioOfTones(compPrimary.tone, avgClockBackdropTone),
-        isDarkClockBackground: isDarkBackdrop,
+        description: 'Opposite HCT hue for magazine separation',
+        clockPrimary: Color(compP.toInt()),
+        clockAccent: Color(compA.toInt()),
+        rimGlow: Color(compP.toInt()),
+        contrastRatio: Contrast.ratioOfTones(compP.tone, avgTone),
+        isDarkClockBackground: isDark,
       ),
       HarmonyPalette(
-        name: 'Pure Swiss Contrast',
-        description: 'Ultra-clean high-legibility gallery monochrome',
-        clockPrimary: Color(monoPrimary.toInt()),
-        clockAccent: Color(monoAccent.toInt()),
-        rimGlow: Color(editorialPrimary.toInt()),
-        contrastRatio:
-            Contrast.ratioOfTones(monoPrimary.tone, avgClockBackdropTone),
-        isDarkClockBackground: isDarkBackdrop,
+        name: 'Pure Swiss',
+        description: 'Crisp high-legibility monochrome',
+        clockPrimary: Color(monoP.toInt()),
+        clockAccent: Color(monoA.toInt()),
+        rimGlow: Color(editorialP.toInt()),
+        contrastRatio: Contrast.ratioOfTones(monoP.tone, avgTone),
+        isDarkClockBackground: isDark,
       ),
       HarmonyPalette(
         name: 'OLED Neon HDR',
-        description: 'High-chroma HCT tint engineered for 1750-nit AMOLED',
-        clockPrimary: Color(neonPrimary.toInt()),
-        clockAccent: Color(editorialPrimary.toInt()),
+        description: 'High-chroma glow for AMOLED',
+        clockPrimary: Color(neonP.toInt()),
+        clockAccent: Color(editorialP.toInt()),
         rimGlow: Color(neonRim.toInt()),
-        contrastRatio:
-            Contrast.ratioOfTones(neonPrimary.tone, avgClockBackdropTone),
-        isDarkClockBackground: isDarkBackdrop,
+        contrastRatio: Contrast.ratioOfTones(neonP.tone, avgTone),
+        isDarkClockBackground: isDark,
       ),
     ];
   }
 
   static List<HarmonyPalette> _fallbackPalettes() => const [
         HarmonyPalette(
-          name: 'Pure Swiss Contrast',
-          description: 'Clean universal contrast',
+          name: 'Pure Swiss',
+          description: 'Universal contrast',
           clockPrimary: Color(0xFFFDFDFD),
           clockAccent: Color(0xFFE6D5B8),
           rimGlow: Color(0xFFFFFFFF),

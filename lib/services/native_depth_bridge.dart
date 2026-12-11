@@ -2,17 +2,23 @@ import 'package:flutter/services.dart';
 import '../models/depth_wallpaper_config.dart';
 
 class NeuralDepthResult {
+  final String normalizedImagePath; // EXIF-upright high-res JPEG
   final String foregroundCutoutPath;
   final String depthMapPath;
   final String depthEngineUsed;
+  final int imageWidth;
+  final int imageHeight;
   final SubjectBounds subjectBounds;
   final List<String> labels;
   final bool hasForegroundSubject;
 
   const NeuralDepthResult({
+    required this.normalizedImagePath,
     required this.foregroundCutoutPath,
     required this.depthMapPath,
     required this.depthEngineUsed,
+    required this.imageWidth,
+    required this.imageHeight,
     required this.subjectBounds,
     required this.labels,
     required this.hasForegroundSubject,
@@ -43,10 +49,14 @@ class NativeDepthBridge {
         .toList();
 
     return NeuralDepthResult(
+      normalizedImagePath:
+          result['normalizedImagePath'] as String? ?? imagePath,
       foregroundCutoutPath: result['cutoutPath'] as String,
       depthMapPath: result['depthMapPath'] as String,
       depthEngineUsed:
           result['depthEngineUsed'] as String? ?? 'MLKit-ContinuousDepth',
+      imageWidth: (result['imageWidth'] as num?)?.toInt() ?? 1080,
+      imageHeight: (result['imageHeight'] as num?)?.toInt() ?? 2340,
       subjectBounds: SubjectBounds.fromJson(boundsMap),
       labels: rawLabels,
       hasForegroundSubject: result['hasSubject'] as bool? ?? true,
@@ -89,5 +99,19 @@ class NativeDepthBridge {
     } catch (_) {
       return 0.5;
     }
+  }
+
+  static Future<String> getAppCacheDir() async {
+    final p = await _channel.invokeMethod<String>('getAppCacheDir');
+    return p ?? '/data/local/tmp';
+  }
+
+  static Future<void> saveGeminiApiKey(String key) async {
+    await _channel.invokeMethod<void>('saveGeminiApiKey', {'apiKey': key});
+  }
+
+  static Future<String> loadGeminiApiKey() async {
+    final k = await _channel.invokeMethod<String>('loadGeminiApiKey');
+    return k ?? '';
   }
 }

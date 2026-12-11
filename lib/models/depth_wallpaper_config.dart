@@ -1,12 +1,42 @@
 import 'dart:convert';
 
-enum ClockStylePreset {
-  editorialSerif,
-  frostedGlass,
-  adaptiveStretch,
-  minimalGeometric,
-  brutalistOutline,
-  customTtf,
+enum ClockLayoutStyle {
+  classicWide,      // 10:07
+  stackedGiant,     // 10 over 07 (iconic depth poster)
+  magazineOffset,   // staggered 10 / 07
+  splitFrame,       // 10 left, 07 right framing subject!
+  glassCard,        // refractive frosted pill card
+  neonGlow,         // OLED glowing tube
+  hollowOutline,    // transparent fill + outline (subject visible through!)
+  gradientLuxury,   // 2-tone gradient numerals
+  verticalSide,     // editorial side column
+  swissMinimal,     // ultra-clean minimal with hairline bar
+}
+
+enum DateStylePreset {
+  minimalCaps,      // FRIDAY, 11 DECEMBER
+  frostedPill,      // glass capsule badge
+  accentDivider,    // — FRI • 11 DEC —
+  editorialPair,    // BIG DAY + small date
+  outlinedTag,      // sharp gallery border tag
+  hidden,           // hide date
+}
+
+enum DatePosition {
+  aboveClock,
+  belowClock,
+  topHeader,
+}
+
+enum FrameStylePreset {
+  none,
+  hairlineMuseum,
+  doubleGallery,
+  frostedBezel,
+  neonOledEdge,
+  cornerViewfinder,
+  polaroidCard,
+  cinemaVignette,
 }
 
 enum BackgroundLutPreset {
@@ -52,16 +82,22 @@ class SubjectBounds {
 }
 
 class DepthWallpaperConfig {
-  final String originalImagePath;
+  final String originalImagePath; // EXIF-normalized upright JPEG path
   final String foregroundCutoutPath;
-  final String depthMapPath; // Continuous 2.5D depth map (Depth Anything V2 or ML Kit synthesized)
-  final String depthEngineUsed; // "DepthAnythingV2-NPU" or "MLKit-ContinuousDepth"
+  final String depthMapPath;
+  final String depthEngineUsed;
+  final int imageWidth;
+  final int imageHeight;
   final SubjectBounds subjectBounds;
   final List<String> detectedLabels;
   final String detectedArchetype;
 
-  // Typography & Clock Placement
-  final ClockStylePreset clockPreset;
+  // Clock Layer Order (SOLVES: "object hides clock in portrait, bring clock front")
+  final bool clockInFront; // true = clock ABOVE subject, false = 3D depth BEHIND subject
+  final bool enableDepthOcclusion;
+
+  // Clock Style, Typography & Placement
+  final ClockLayoutStyle clockLayout;
   final String fontFamily;
   final String? customFontPath;
   final double clockScale;
@@ -69,10 +105,7 @@ class DepthWallpaperConfig {
   final double clockOffsetY;
   final double clockStretchY;
   final double clockLetterSpacing;
-  final String dateFormat;
   final bool is24HourFormat;
-
-  // Color Harmony & Refractive Glass Effects
   final int clockPrimaryColor;
   final int clockAccentColor;
   final double clockOpacity;
@@ -80,62 +113,97 @@ class DepthWallpaperConfig {
   final double clockOutlineWidth;
   final double clockShadowStrength;
 
-  // Split Grading (Background vs Foreground)
+  // Date Styles & Controls
+  final DateStylePreset dateStyle;
+  final DatePosition datePosition;
+  final String dateFormat;
+  final double dateScale;
+  final int dateColor;
+
+  // Independent Background & Subject Zoom / Resize / Pan Controls
+  final double bgZoom;         // 0.85 .. 2.5
+  final double bgOffsetX;      // -0.45 .. 0.45
+  final double bgOffsetY;      // -0.45 .. 0.45
+  final double subjectScale;   // 0.55 .. 1.85 (independent subject zoom in/out!)
+  final double subjectOffsetX; // -0.45 .. 0.45
+  final double subjectOffsetY; // -0.45 .. 0.45
+
+  // Optional Frame / Border
+  final FrameStylePreset frameStyle;
+  final int frameColor;
+  final double frameThickness; // 0.5 .. 3.0
+
+  // Split Grading & Blur
   final BackgroundLutPreset backgroundLut;
-  final double backgroundBlurSigma;
-  final double backgroundDimming;
-  final double subjectVibrance;
-  final double subjectExposure;
+  final double backgroundBlurSigma; // 0 .. 28 manual bokeh
+  final double backgroundDimming;   // 0 .. 0.65
+  final double subjectVibrance;     // 0.5 .. 1.6
+  final double subjectExposure;     // -0.3 .. 0.3
   final int subjectRimGlowColor;
   final double subjectRimGlowIntensity;
 
-  // v2.0 Next-Gen 2.5D GPU Shader Controls
-  final double parallaxStrength; // Continuous 8-step POM strength
-  final double relightingIntensity; // 3D normal-map virtual studio light
-  final double atmosphericFogIntensity; // Depth-tested volumetric mist
-  final bool enableUltraHdrGainMap; // ISO 21496-1 1750-nit selective HDR export
-  final bool enableTouchRipple; // Interactive touch & S-Pen wave shader
-  final bool enableAmbientLuxSync; // Room-light reactive relighting
-  final bool enableDepthOcclusion;
+  // 2.5D Motion & Hardware Effects
+  final double parallaxStrength;
+  final double relightingIntensity;
+  final double atmosphericFogIntensity;
+  final bool enableUltraHdrGainMap;
+  final bool enableTouchRipple;
+  final bool enableAmbientLuxSync;
 
   const DepthWallpaperConfig({
     required this.originalImagePath,
     required this.foregroundCutoutPath,
     required this.depthMapPath,
     this.depthEngineUsed = 'MLKit-ContinuousDepth',
+    this.imageWidth = 1080,
+    this.imageHeight = 2340,
     required this.subjectBounds,
     this.detectedLabels = const [],
-    this.detectedArchetype = 'Editorial',
-    this.clockPreset = ClockStylePreset.editorialSerif,
+    this.detectedArchetype = 'Creative Studio',
+    this.clockInFront = false,
+    this.enableDepthOcclusion = true,
+    this.clockLayout = ClockLayoutStyle.classicWide,
     this.fontFamily = 'Playfair Display',
     this.customFontPath,
     this.clockScale = 1.0,
     this.clockOffsetX = 0.0,
-    this.clockOffsetY = 0.16,
+    this.clockOffsetY = 0.14,
     this.clockStretchY = 1.0,
     this.clockLetterSpacing = -2.0,
-    this.dateFormat = 'EEEE, d MMMM',
     this.is24HourFormat = false,
     this.clockPrimaryColor = 0xFFFFFFFF,
     this.clockAccentColor = 0xFFE8D5B7,
-    this.clockOpacity = 0.94,
+    this.clockOpacity = 0.96,
     this.clockGlassBlur = 0.0,
     this.clockOutlineWidth = 0.0,
-    this.clockShadowStrength = 0.25,
+    this.clockShadowStrength = 0.30,
+    this.dateStyle = DateStylePreset.minimalCaps,
+    this.datePosition = DatePosition.aboveClock,
+    this.dateFormat = 'EEEE, d MMMM',
+    this.dateScale = 1.0,
+    this.dateColor = 0xFFE8D5B7,
+    this.bgZoom = 1.0,
+    this.bgOffsetX = 0.0,
+    this.bgOffsetY = 0.0,
+    this.subjectScale = 1.0,
+    this.subjectOffsetX = 0.0,
+    this.subjectOffsetY = 0.0,
+    this.frameStyle = FrameStylePreset.none,
+    this.frameColor = 0xFFFFFFFF,
+    this.frameThickness = 1.2,
     this.backgroundLut = BackgroundLutPreset.none,
     this.backgroundBlurSigma = 0.0,
     this.backgroundDimming = 0.08,
     this.subjectVibrance = 1.08,
     this.subjectExposure = 0.0,
     this.subjectRimGlowColor = 0xFFFFFFFF,
-    this.subjectRimGlowIntensity = 0.25,
-    this.parallaxStrength = 0.75,
-    this.relightingIntensity = 0.65,
-    this.atmosphericFogIntensity = 0.35,
+    this.subjectRimGlowIntensity = 0.22,
+    this.parallaxStrength = 0.72,
+    this.relightingIntensity = 0.62,
+    this.atmosphericFogIntensity = 0.28,
     this.enableUltraHdrGainMap = true,
     this.enableTouchRipple = true,
     this.enableAmbientLuxSync = true,
-    this.enableDepthOcclusion = true,
   });
 
   DepthWallpaperConfig copyWith({
@@ -143,10 +211,14 @@ class DepthWallpaperConfig {
     String? foregroundCutoutPath,
     String? depthMapPath,
     String? depthEngineUsed,
+    int? imageWidth,
+    int? imageHeight,
     SubjectBounds? subjectBounds,
     List<String>? detectedLabels,
     String? detectedArchetype,
-    ClockStylePreset? clockPreset,
+    bool? clockInFront,
+    bool? enableDepthOcclusion,
+    ClockLayoutStyle? clockLayout,
     String? fontFamily,
     String? customFontPath,
     bool clearCustomFont = false,
@@ -155,7 +227,6 @@ class DepthWallpaperConfig {
     double? clockOffsetY,
     double? clockStretchY,
     double? clockLetterSpacing,
-    String? dateFormat,
     bool? is24HourFormat,
     int? clockPrimaryColor,
     int? clockAccentColor,
@@ -163,6 +234,20 @@ class DepthWallpaperConfig {
     double? clockGlassBlur,
     double? clockOutlineWidth,
     double? clockShadowStrength,
+    DateStylePreset? dateStyle,
+    DatePosition? datePosition,
+    String? dateFormat,
+    double? dateScale,
+    int? dateColor,
+    double? bgZoom,
+    double? bgOffsetX,
+    double? bgOffsetY,
+    double? subjectScale,
+    double? subjectOffsetX,
+    double? subjectOffsetY,
+    FrameStylePreset? frameStyle,
+    int? frameColor,
+    double? frameThickness,
     BackgroundLutPreset? backgroundLut,
     double? backgroundBlurSigma,
     double? backgroundDimming,
@@ -176,17 +261,20 @@ class DepthWallpaperConfig {
     bool? enableUltraHdrGainMap,
     bool? enableTouchRipple,
     bool? enableAmbientLuxSync,
-    bool? enableDepthOcclusion,
   }) {
     return DepthWallpaperConfig(
       originalImagePath: originalImagePath ?? this.originalImagePath,
       foregroundCutoutPath: foregroundCutoutPath ?? this.foregroundCutoutPath,
       depthMapPath: depthMapPath ?? this.depthMapPath,
       depthEngineUsed: depthEngineUsed ?? this.depthEngineUsed,
+      imageWidth: imageWidth ?? this.imageWidth,
+      imageHeight: imageHeight ?? this.imageHeight,
       subjectBounds: subjectBounds ?? this.subjectBounds,
       detectedLabels: detectedLabels ?? this.detectedLabels,
       detectedArchetype: detectedArchetype ?? this.detectedArchetype,
-      clockPreset: clockPreset ?? this.clockPreset,
+      clockInFront: clockInFront ?? this.clockInFront,
+      enableDepthOcclusion: enableDepthOcclusion ?? this.enableDepthOcclusion,
+      clockLayout: clockLayout ?? this.clockLayout,
       fontFamily: fontFamily ?? this.fontFamily,
       customFontPath:
           clearCustomFont ? null : (customFontPath ?? this.customFontPath),
@@ -195,7 +283,6 @@ class DepthWallpaperConfig {
       clockOffsetY: clockOffsetY ?? this.clockOffsetY,
       clockStretchY: clockStretchY ?? this.clockStretchY,
       clockLetterSpacing: clockLetterSpacing ?? this.clockLetterSpacing,
-      dateFormat: dateFormat ?? this.dateFormat,
       is24HourFormat: is24HourFormat ?? this.is24HourFormat,
       clockPrimaryColor: clockPrimaryColor ?? this.clockPrimaryColor,
       clockAccentColor: clockAccentColor ?? this.clockAccentColor,
@@ -203,6 +290,20 @@ class DepthWallpaperConfig {
       clockGlassBlur: clockGlassBlur ?? this.clockGlassBlur,
       clockOutlineWidth: clockOutlineWidth ?? this.clockOutlineWidth,
       clockShadowStrength: clockShadowStrength ?? this.clockShadowStrength,
+      dateStyle: dateStyle ?? this.dateStyle,
+      datePosition: datePosition ?? this.datePosition,
+      dateFormat: dateFormat ?? this.dateFormat,
+      dateScale: dateScale ?? this.dateScale,
+      dateColor: dateColor ?? this.dateColor,
+      bgZoom: bgZoom ?? this.bgZoom,
+      bgOffsetX: bgOffsetX ?? this.bgOffsetX,
+      bgOffsetY: bgOffsetY ?? this.bgOffsetY,
+      subjectScale: subjectScale ?? this.subjectScale,
+      subjectOffsetX: subjectOffsetX ?? this.subjectOffsetX,
+      subjectOffsetY: subjectOffsetY ?? this.subjectOffsetY,
+      frameStyle: frameStyle ?? this.frameStyle,
+      frameColor: frameColor ?? this.frameColor,
+      frameThickness: frameThickness ?? this.frameThickness,
       backgroundLut: backgroundLut ?? this.backgroundLut,
       backgroundBlurSigma: backgroundBlurSigma ?? this.backgroundBlurSigma,
       backgroundDimming: backgroundDimming ?? this.backgroundDimming,
@@ -219,7 +320,6 @@ class DepthWallpaperConfig {
           enableUltraHdrGainMap ?? this.enableUltraHdrGainMap,
       enableTouchRipple: enableTouchRipple ?? this.enableTouchRipple,
       enableAmbientLuxSync: enableAmbientLuxSync ?? this.enableAmbientLuxSync,
-      enableDepthOcclusion: enableDepthOcclusion ?? this.enableDepthOcclusion,
     );
   }
 
@@ -228,10 +328,14 @@ class DepthWallpaperConfig {
         'foregroundCutoutPath': foregroundCutoutPath,
         'depthMapPath': depthMapPath,
         'depthEngineUsed': depthEngineUsed,
+        'imageWidth': imageWidth,
+        'imageHeight': imageHeight,
         'subjectBounds': subjectBounds.toJson(),
         'detectedLabels': detectedLabels,
         'detectedArchetype': detectedArchetype,
-        'clockPreset': clockPreset.name,
+        'clockInFront': clockInFront,
+        'enableDepthOcclusion': enableDepthOcclusion,
+        'clockLayout': clockLayout.name,
         'fontFamily': fontFamily,
         'customFontPath': customFontPath,
         'clockScale': clockScale,
@@ -239,7 +343,6 @@ class DepthWallpaperConfig {
         'clockOffsetY': clockOffsetY,
         'clockStretchY': clockStretchY,
         'clockLetterSpacing': clockLetterSpacing,
-        'dateFormat': dateFormat,
         'is24HourFormat': is24HourFormat,
         'clockPrimaryColor': clockPrimaryColor,
         'clockAccentColor': clockAccentColor,
@@ -247,6 +350,20 @@ class DepthWallpaperConfig {
         'clockGlassBlur': clockGlassBlur,
         'clockOutlineWidth': clockOutlineWidth,
         'clockShadowStrength': clockShadowStrength,
+        'dateStyle': dateStyle.name,
+        'datePosition': datePosition.name,
+        'dateFormat': dateFormat,
+        'dateScale': dateScale,
+        'dateColor': dateColor,
+        'bgZoom': bgZoom,
+        'bgOffsetX': bgOffsetX,
+        'bgOffsetY': bgOffsetY,
+        'subjectScale': subjectScale,
+        'subjectOffsetX': subjectOffsetX,
+        'subjectOffsetY': subjectOffsetY,
+        'frameStyle': frameStyle.name,
+        'frameColor': frameColor,
+        'frameThickness': frameThickness,
         'backgroundLut': backgroundLut.name,
         'backgroundBlurSigma': backgroundBlurSigma,
         'backgroundDimming': backgroundDimming,
@@ -260,7 +377,6 @@ class DepthWallpaperConfig {
         'enableUltraHdrGainMap': enableUltraHdrGainMap,
         'enableTouchRipple': enableTouchRipple,
         'enableAmbientLuxSync': enableAmbientLuxSync,
-        'enableDepthOcclusion': enableDepthOcclusion,
       };
 
   String toJsonString() => jsonEncode(toJson());
