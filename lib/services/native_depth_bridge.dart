@@ -2,7 +2,7 @@ import 'package:flutter/services.dart';
 import '../models/depth_wallpaper_config.dart';
 
 class NeuralDepthResult {
-  final String normalizedImagePath; // EXIF-upright high-res JPEG
+  final String normalizedImagePath;
   final String foregroundCutoutPath;
   final String depthMapPath;
   final String depthEngineUsed;
@@ -11,6 +11,7 @@ class NeuralDepthResult {
   final SubjectBounds subjectBounds;
   final List<String> labels;
   final bool hasForegroundSubject;
+  final int removedTextBlocks;
 
   const NeuralDepthResult({
     required this.normalizedImagePath,
@@ -22,6 +23,7 @@ class NeuralDepthResult {
     required this.subjectBounds,
     required this.labels,
     required this.hasForegroundSubject,
+    this.removedTextBlocks = 0,
   });
 }
 
@@ -30,10 +32,17 @@ class NativeDepthBridge {
       MethodChannel('com.magicwall3d.app/depth_engine');
 
   static Future<NeuralDepthResult> analyzeAndBuildDepthMap(
-      String imagePath) async {
+    String imagePath, {
+    bool removeBackgroundText = false,
+    bool cleanTopBackdrop = false,
+  }) async {
     final result = await _channel.invokeMapMethod<String, dynamic>(
       'analyzeAndBuildDepthMap',
-      {'imagePath': imagePath},
+      {
+        'imagePath': imagePath,
+        'removeBackgroundText': removeBackgroundText,
+        'cleanTopBackdrop': cleanTopBackdrop,
+      },
     );
 
     if (result == null) {
@@ -56,10 +65,11 @@ class NativeDepthBridge {
       depthEngineUsed:
           result['depthEngineUsed'] as String? ?? 'MLKit-ContinuousDepth',
       imageWidth: (result['imageWidth'] as num?)?.toInt() ?? 1080,
-      imageHeight: (result['imageHeight'] as num?)?.toInt() ?? 2340,
+      imageHeight: (result['imageHeight'] as num?)?.toInt() ?? 2222,
       subjectBounds: SubjectBounds.fromJson(boundsMap),
       labels: rawLabels,
       hasForegroundSubject: result['hasSubject'] as bool? ?? true,
+      removedTextBlocks: (result['removedTextBlocks'] as num?)?.toInt() ?? 0,
     );
   }
 

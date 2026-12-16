@@ -1,7 +1,7 @@
 name: magic_wall_3d
-description: Magic Wall 3D v3.0 - AI Vision Stylist, Built-in Wallpaper Gallery, 10 Clock Styles, 6 Date Styles, 8 Frames, Independent Subject Zoom/Resize & 120Hz AGSL 2.5D Live Wallpaper.
+description: Magic Wall 3D v4.0 (DepthPix Live Wallpaper Edition) - Stacked 2-Color Outlined Clocks, On-Device Background Text/Clock Remover, Clean Panda Depth Wallpaper, iPhone/Gujarati Fonts & 120Hz AGSL Live Wallpaper.
 publish_to: 'none'
-version: 3.0.0+3
+version: 4.0.0+5
 
 environment:
   sdk: '>=3.6.0 <4.0.0'
@@ -29,5 +29,6 @@ flutter:
   uses-material-design: true
   assets:
     - assets/presets/
+    - assets/wallpapers/
   shaders:
     - shaders/magic_depth_25d.frag

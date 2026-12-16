@@ -44,16 +44,17 @@ class SmartSuggestionWizard {
         l.contains('cat') ||
         l.contains('pet') ||
         l.contains('animal') ||
-        l.contains('bird'))) {
-      return 'Pet & Wildlife';
+        l.contains('bear') ||
+        l.contains('panda') ||
+        l.contains('toy'))) {
+      return '3D Character & Cute';
     }
     if (lower.any((l) =>
         l.contains('mountain') ||
         l.contains('sky') ||
         l.contains('nature') ||
         l.contains('tree') ||
-        l.contains('flower') ||
-        l.contains('plant'))) {
+        l.contains('flower'))) {
       return 'Nature & Scenic';
     }
     if (lower.any((l) =>
@@ -64,12 +65,9 @@ class SmartSuggestionWizard {
         l.contains('neon'))) {
       return 'Architecture & Urban';
     }
-    return 'Creative Studio';
+    return 'DepthPix Studio';
   }
 
-  /// Generates 5 genuinely diverse AI Masterpiece presets, automatically detecting
-  /// whether the subject sits too high in portrait mode and offering Clock-In-Front,
-  /// Split-Frame, and Scaled-Subject solutions!
   static List<MasterpieceSuggestion> generateLocalSuggestions({
     required String originalImagePath,
     required String foregroundCutoutPath,
@@ -85,12 +83,8 @@ class SmartSuggestionWizard {
     final p0 = palettes.isNotEmpty ? palettes[0] : null;
     final p1 = palettes.length > 1 ? palettes[1] : p0;
     final p2 = palettes.length > 2 ? palettes[2] : p0;
-    final p3 = palettes.length > 3 ? palettes[3] : p0;
 
-    // Detect if the subject climbs high into the clock zone (portrait overlap!)
-    final highSubject = subjectBounds.top < 0.24;
-    final idealClockY =
-        highSubject ? 0.08 : (subjectBounds.top - 0.10).clamp(0.08, 0.26);
+    final highSubject = subjectBounds.top < 0.22;
 
     final base = DepthWallpaperConfig(
       originalImagePath: originalImagePath,
@@ -102,149 +96,146 @@ class SmartSuggestionWizard {
       subjectBounds: subjectBounds,
       detectedLabels: labels,
       detectedArchetype: archetype,
-      clockOffsetY: idealClockY,
+    );
+
+    // 1. Signature DepthPix Bubble Stacked (White + Yellow + Thick Black Outline + Ribbon!)
+    final depthpixSignature = base.copyWith(
+      clockInFront: false,
+      clockLayout: ClockLayoutStyle.depthpixBubbleStacked,
+      fontFamily: 'Fredoka',
+      clockWeight: 800,
+      clockScale: 1.28,
+      clockStretchY: 1.06,
+      clockOffsetY: 0.08,
+      clockPrimaryColor: 0xFFFFFFFF,
+      clockAccentColor: 0xFFFFEA00,
+      clockOutlineColor: 0xFF111111,
+      clockOutlineWidth: 4.5,
+      clockRibbonEnabled: true,
+      clockRibbonColor: 0xFF8C7A2B,
+      clockRibbonOpacity: 0.26,
+      clockRibbonWidth: 0.56,
+      dateStyle: DateStylePreset.comicItalic,
+      datePosition: DatePosition.aboveClock,
+      dateFormat: 'dd MMM yyyy',
+      dateColor: 0xFF111111,
+      dateScale: 1.15,
+      subjectScale: highSubject ? 0.90 : 1.0,
+      subjectOffsetY: highSubject ? 0.12 : 0.0,
+      backgroundBlurSigma: 0.0,
+      backgroundDimming: 0.0,
+      parallaxStrength: 0.72,
+      relightingIntensity: 0.25,
+      atmosphericFogIntensity: 0.0,
+    );
+
+    // 2. DepthPix Clean Comic (No Ribbon, Pure Background + Stacked Outlined Clock)
+    final depthpixClean = depthpixSignature.copyWith(
+      clockRibbonEnabled: false,
+      fontFamily: 'Titan One',
+      clockPrimaryColor: 0xFFFFFFFF,
+      clockAccentColor: (p1 ?? p0)?.clockAccent.toARGB32() ?? 0xFFFFEA00,
+      dateColor: (p0)?.isDarkClockBackground == true ? 0xFFFFFFFF : 0xFF111111,
+    );
+
+    // 3. iPhone Long Stretch 3D
+    final iphoneLong = base.copyWith(
+      clockInFront: false,
+      clockLayout: ClockLayoutStyle.iphoneLongStretch,
+      fontFamily: 'Inter',
+      clockWeight: 600,
+      clockScale: 1.08,
+      clockStretchY: 1.92,
+      clockOffsetY: 0.12,
+      clockOpacity: 0.92,
+      clockOutlineWidth: 0.0,
+      clockRibbonEnabled: false,
       clockPrimaryColor: (p0)?.clockPrimary.toARGB32() ?? 0xFFFFFFFF,
       clockAccentColor: (p0)?.clockAccent.toARGB32() ?? 0xFFE8D5B7,
       dateColor: (p0)?.clockAccent.toARGB32() ?? 0xFFE8D5B7,
-      frameColor: (p0)?.clockPrimary.toARGB32() ?? 0xFFFFFFFF,
-      subjectRimGlowColor: (p0)?.rimGlow.toARGB32() ?? 0xFFFFFFFF,
+      dateStyle: DateStylePreset.minimalCaps,
+      dateFormat: 'EEEE, d MMMM',
+      backgroundBlurSigma: 2.5,
     );
 
-    // 1. Smart Portrait / Hero Signature (Auto-shifts subject slightly down if too high!)
-    final heroConfig = base.copyWith(
-      clockInFront: false,
-      clockLayout: ClockLayoutStyle.classicWide,
-      fontFamily: archetype == 'Motorsport & Machine'
-          ? 'Syne'
-          : (archetype == 'Architecture & Urban'
-              ? 'Space Grotesk'
-              : 'Playfair Display'),
-      clockScale: 1.04,
-      subjectScale: highSubject ? 0.90 : 1.0,
-      subjectOffsetY: highSubject ? 0.12 : 0.0,
-      dateStyle: DateStylePreset.accentDivider,
-      backgroundLut: archetype == 'Portrait & Editorial'
-          ? BackgroundLutPreset.goldenHour
-          : BackgroundLutPreset.cinematicTealOrange,
-      backgroundBlurSigma: 4.5,
-      frameStyle: FrameStylePreset.none,
-    );
-
-    // 2. Clear-View Front Clock (Never hidden by tall portraits or objects!)
-    final frontClockConfig = base.copyWith(
-      clockInFront: true,
-      clockLayout: ClockLayoutStyle.glassCard,
-      fontFamily: 'Outfit',
-      clockScale: 1.0,
-      clockOffsetY: 0.12,
-      clockGlassBlur: 14.0,
+    // 4. iPhone Liquid Glass Big
+    final iphoneGlass = base.copyWith(
+      clockInFront: highSubject,
+      clockLayout: ClockLayoutStyle.iphoneLiquidGlass,
+      fontFamily: 'Nunito',
+      clockWeight: 800,
+      clockScale: 1.24,
+      clockStretchY: 1.25,
+      clockOffsetY: 0.11,
+      clockOpacity: 0.76,
+      clockOutlineWidth: 1.5,
+      clockRibbonEnabled: false,
       clockPrimaryColor: (p2 ?? p0)?.clockPrimary.toARGB32() ?? 0xFFFFFFFF,
       clockAccentColor: (p0)?.clockAccent.toARGB32() ?? 0xFFE8D5B7,
+      dateColor: (p0)?.clockPrimary.toARGB32() ?? 0xFFFFFFFF,
       dateStyle: DateStylePreset.frostedPill,
-      datePosition: DatePosition.aboveClock,
-      backgroundLut: BackgroundLutPreset.moodyMatte,
-      backgroundBlurSigma: 6.0,
-      frameStyle: FrameStylePreset.hairlineMuseum,
-      parallaxStrength: 0.80,
+      backgroundBlurSigma: 4.5,
     );
 
-    // 3. Stacked Giant Magazine Poster
-    final stackedConfig = base.copyWith(
-      clockInFront: highSubject,
-      clockLayout: ClockLayoutStyle.stackedGiant,
-      fontFamily: 'Anton',
-      clockScale: 1.15,
-      clockOffsetY: 0.12,
-      clockStretchY: 1.10,
-      clockPrimaryColor: (p1 ?? p0)?.clockPrimary.toARGB32() ?? 0xFFFFFFFF,
-      clockAccentColor: (p0)?.clockAccent.toARGB32() ?? 0xFFFFD54F,
-      dateStyle: DateStylePreset.editorialPair,
-      datePosition: DatePosition.topHeader,
-      backgroundLut: BackgroundLutPreset.vividPop,
-      backgroundBlurSigma: 5.0,
-      frameStyle: FrameStylePreset.doubleGallery,
-    );
-
-    // 4. Split Frame (Hours left, Minutes right — frames central portraits!)
-    final splitConfig = base.copyWith(
+    // 5. ગુજરાતી (Gujarati) Bold DepthPix Stacked!
+    final gujaratiStacked = base.copyWith(
       clockInFront: false,
-      clockLayout: ClockLayoutStyle.splitFrame,
-      fontFamily: 'Bebas Neue',
-      clockScale: 1.25,
-      clockOffsetY: 0.22,
-      clockPrimaryColor: (p0)?.clockPrimary.toARGB32() ?? 0xFFFFFFFF,
-      clockAccentColor: (p3 ?? p1 ?? p0)?.clockAccent.toARGB32() ?? 0xFF64FFDA,
-      dateStyle: DateStylePreset.outlinedTag,
-      datePosition: DatePosition.topHeader,
-      backgroundLut: BackgroundLutPreset.noirHighContrast,
-      backgroundBlurSigma: 7.0,
-      frameStyle: FrameStylePreset.cornerViewfinder,
-    );
-
-    // 5. OLED Neon Hollow Outline + Glowing Edge Frame
-    final neonConfig = base.copyWith(
-      clockInFront: true,
-      clockLayout: ClockLayoutStyle.neonGlow,
-      fontFamily: 'Orbitron',
-      clockScale: 0.94,
-      clockOffsetY: 0.13,
-      clockOutlineWidth: 2.2,
-      clockPrimaryColor: (p3 ?? p1 ?? p0)?.clockPrimary.toARGB32() ?? 0xFF00E5FF,
-      clockAccentColor: (p3 ?? p0)?.rimGlow.toARGB32() ?? 0xFFFF4081,
+      clockLayout: ClockLayoutStyle.depthpixBubbleStacked,
+      clockScript: ClockScriptMode.gujarati,
+      fontFamily: 'Baloo Bhai 2',
+      clockWeight: 800,
+      clockScale: 1.24,
+      clockStretchY: 1.05,
+      clockOffsetY: 0.09,
+      clockPrimaryColor: 0xFFFFFFFF,
+      clockAccentColor: 0xFFFFEA00,
+      clockOutlineColor: 0xFF111111,
+      clockOutlineWidth: 4.0,
+      clockRibbonEnabled: false,
       dateStyle: DateStylePreset.frostedPill,
-      datePosition: DatePosition.belowClock,
-      backgroundLut: BackgroundLutPreset.cyberNeon,
-      backgroundBlurSigma: 3.5,
-      frameStyle: FrameStylePreset.neonOledEdge,
-      frameColor: (p3 ?? p0)?.rimGlow.toARGB32() ?? 0xFF00E5FF,
-      relightingIntensity: 0.85,
-      atmosphericFogIntensity: 0.50,
+      dateColor: 0xFFFFFFFF,
+      backgroundBlurSigma: 2.0,
     );
 
     return [
       MasterpieceSuggestion(
-        title: '$archetype 3D Depth',
-        subtitle: highSubject
-            ? 'Auto-scaled subject down so digits stay clear behind subject'
-            : 'Balanced 3D depth occlusion, HCT contrast lock & bokeh',
-        badge: 'AI TOP PICK',
-        config: heroConfig,
+        title: 'DepthPix Stacked Outline',
+        subtitle: 'White/Yellow stacked bold clock + black outline + ribbon behind subject',
+        badge: 'DEPTHPIX',
+        config: depthpixSignature,
       ),
       MasterpieceSuggestion(
-        title: 'Crystal Front Glass (Zero Overlap)',
-        subtitle: 'Clock brought IN FRONT with frosted glass + museum frame',
-        badge: 'CLOCK FRONT',
-        config: frontClockConfig,
+        title: 'DepthPix Clean Poster',
+        subtitle: 'No backdrop ribbon — crisp outlined comic digits over clean scene',
+        badge: 'CLEAN',
+        config: depthpixClean,
       ),
       MasterpieceSuggestion(
-        title: 'Stacked Giant Editorial',
-        subtitle: 'Bold 2-line magazine digits + double gallery border',
-        badge: 'MAGAZINE',
-        config: stackedConfig,
+        title: 'iPhone Long Stretch 3D',
+        subtitle: 'iOS 26 tall stretched clock extending cleanly behind subject',
+        badge: 'iOS LONG',
+        config: iphoneLong,
       ),
       MasterpieceSuggestion(
-        title: 'Split-Frame Portrait Cinema',
-        subtitle: 'Hours left, minutes right framing your subject + viewfinder',
-        badge: 'SPLIT 3D',
-        config: splitConfig,
+        title: 'iPhone Liquid Glass Big',
+        subtitle: 'Translucent glowing glass numerals + soft bokeh depth',
+        badge: 'iOS GLASS',
+        config: iphoneGlass,
       ),
       MasterpieceSuggestion(
-        title: 'OLED Neon Edge & Relight',
-        subtitle: 'Glowing neon digits, AMOLED edge frame & volumetric mist',
-        badge: 'AMOLED HDR',
-        config: neonConfig,
+        title: 'ગુજરાતી DepthPix Stacked',
+        subtitle: 'Bold Gujarati numerals (૦૬ / ૨૧) with crisp outline & 3D depth',
+        badge: 'ગુજરાતી',
+        config: gujaratiStacked,
       ),
     ];
   }
 
-  /// Optional Real Gemini Vision AI Art Director (gemini-3.5-flash-lite).
-  /// Analyzes the user's photo and returns 4 bespoke wallpaper designs in JSON!
   static Future<List<MasterpieceSuggestion>> askGeminiVisionStylist({
     required String apiKey,
     required DepthWallpaperConfig baseConfig,
     String userMoodPrompt = '',
   }) async {
-    // Compress image to small 512px JPEG thumbnail for instant <2s response & tiny bandwidth
     final rawBytes = await File(baseConfig.originalImagePath).readAsBytes();
     final decoded = img.decodeImage(rawBytes);
     if (decoded == null) {
@@ -259,22 +250,25 @@ Analyze this uploaded photo's subject, colors, lighting, and vertical headroom.
 ${userMoodPrompt.trim().isNotEmpty ? 'User custom preference: "$userMoodPrompt"' : ''}
 
 Return ONLY a valid JSON object (no markdown fences) with key "styles" containing an array of 4 diverse wallpaper recipes.
-Each recipe object MUST use these exact keys and allowed enum values:
+Each recipe object MUST use these exact keys and allowed values:
 - "title": short creative name (max 28 chars)
 - "reason": 1 concise sentence explaining why this fits the photo
-- "clockInFront": boolean (set true if subject reaches the top 25% of photo and would block the clock!)
-- "clockLayout": one of ["classicWide","stackedGiant","magazineOffset","splitFrame","glassCard","neonGlow","hollowOutline","gradientLuxury","verticalSide","swissMinimal"]
-- "fontFamily": one of ["Playfair Display","Outfit","Anton","Syne","Space Grotesk","Cinzel","Bebas Neue","Oswald","Bodoni Moda","Orbitron","Montserrat","Abril Fatface"]
-- "dateStyle": one of ["minimalCaps","frostedPill","accentDivider","editorialPair","outlinedTag","hidden"]
+- "clockInFront": boolean
+- "clockLayout": one of ["depthpixBubbleStacked","iphoneLongStretch","iphoneBigBold","iphoneSmallCompact","iphoneLiquidGlass","classicWide","stackedGiant","magazineOffset","splitFrame","glassCard","neonGlow","hollowOutline","gradientLuxury","verticalSide","swissMinimal"]
+- "clockScript": one of ["english","gujarati"]
+- "fontFamily": one of ["Fredoka","Titan One","Bangers","Luckiest Guy","Permanent Marker","Inter","Onest","Nunito","Newsreader","Baloo Bhai 2","Shrikhand","Noto Sans Gujarati","Playfair Display","Anton","Bebas Neue","Orbitron"]
+- "clockWeight": integer 200 to 900
+- "clockStretchY": number 0.9 to 2.2
+- "clockOutlineWidth": number 0.0 to 6.0
+- "clockRibbonEnabled": boolean
+- "dateStyle": one of ["comicItalic","minimalCaps","frostedPill","accentDivider","editorialPair","outlinedTag","hidden"]
 - "datePosition": one of ["aboveClock","belowClock","topHeader"]
 - "frameStyle": one of ["none","hairlineMuseum","doubleGallery","frostedBezel","neonOledEdge","cornerViewfinder","polaroidCard","cinemaVignette"]
 - "backgroundLut": one of ["none","cinematicTealOrange","moodyMatte","goldenHour","cyberNeon","noirHighContrast","vividPop"]
-- "backgroundBlur": number 0.0 to 18.0
-- "subjectScale": number 0.75 to 1.25
-- "subjectOffsetY": number -0.10 to 0.22
-- "clockOffsetY": number 0.08 to 0.30
-- "clockPrimaryHex": "#RRGGBB" high contrast against background
-- "clockAccentHex": "#RRGGBB" harmonious accent
+- "backgroundBlur": number 0.0 to 16.0
+- "clockPrimaryHex": "#RRGGBB"
+- "clockAccentHex": "#RRGGBB"
+- "clockOutlineHex": "#RRGGBB"
 ''';
 
     final uri = Uri.parse(
@@ -294,10 +288,7 @@ Each recipe object MUST use these exact keys and allowed enum values:
                 'parts': [
                   {'text': prompt},
                   {
-                    'inline_data': {
-                      'mime_type': 'image/jpeg',
-                      'data': b64,
-                    }
+                    'inline_data': {'mime_type': 'image/jpeg', 'data': b64}
                   }
                 ]
               }
@@ -327,15 +318,20 @@ Each recipe object MUST use these exact keys and allowed enum values:
     return list.map((raw) {
       final m = Map<String, dynamic>.from(raw as Map);
       final pColor = _parseHex(m['clockPrimaryHex']?.toString(), 0xFFFFFFFF);
-      final aColor = _parseHex(m['clockAccentHex']?.toString(), 0xFFE8D5B7);
+      final aColor = _parseHex(m['clockAccentHex']?.toString(), 0xFFFFEA00);
+      final oColor = _parseHex(m['clockOutlineHex']?.toString(), 0xFF111111);
 
       final layout = ClockLayoutStyle.values.firstWhere(
         (e) => e.name == m['clockLayout'],
-        orElse: () => ClockLayoutStyle.classicWide,
+        orElse: () => ClockLayoutStyle.depthpixBubbleStacked,
+      );
+      final script = ClockScriptMode.values.firstWhere(
+        (e) => e.name == m['clockScript'],
+        orElse: () => ClockScriptMode.english,
       );
       final dStyle = DateStylePreset.values.firstWhere(
         (e) => e.name == m['dateStyle'],
-        orElse: () => DateStylePreset.minimalCaps,
+        orElse: () => DateStylePreset.comicItalic,
       );
       final dPos = DatePosition.values.firstWhere(
         (e) => e.name == m['datePosition'],
@@ -353,29 +349,26 @@ Each recipe object MUST use these exact keys and allowed enum values:
       final cfg = baseConfig.copyWith(
         clockInFront: m['clockInFront'] as bool? ?? false,
         clockLayout: layout,
-        fontFamily: m['fontFamily']?.toString() ?? 'Playfair Display',
+        clockScript: script,
+        fontFamily: m['fontFamily']?.toString() ?? 'Fredoka',
+        clockWeight: ((m['clockWeight'] as num?)?.toInt() ?? 800).clamp(100, 900),
+        clockStretchY:
+            ((m['clockStretchY'] as num?)?.toDouble() ?? 1.05).clamp(0.8, 2.35),
+        clockOutlineWidth:
+            ((m['clockOutlineWidth'] as num?)?.toDouble() ?? 3.5).clamp(0.0, 8.0),
+        clockRibbonEnabled: m['clockRibbonEnabled'] as bool? ?? false,
         dateStyle: dStyle,
         datePosition: dPos,
-        dateColor: aColor,
+        dateColor: dStyle == DateStylePreset.comicItalic ? oColor : aColor,
         frameStyle: fStyle,
         frameColor: aColor,
         backgroundLut: lut,
         backgroundBlurSigma:
-            ((m['backgroundBlur'] as num?)?.toDouble() ?? 4.0).clamp(0.0, 24.0),
-        subjectScale:
-            ((m['subjectScale'] as num?)?.toDouble() ?? 1.0).clamp(0.6, 1.5),
-        subjectOffsetY:
-            ((m['subjectOffsetY'] as num?)?.toDouble() ?? 0.0).clamp(-0.2, 0.3),
-        clockOffsetY:
-            ((m['clockOffsetY'] as num?)?.toDouble() ?? 0.14).clamp(0.06, 0.45),
+            ((m['backgroundBlur'] as num?)?.toDouble() ?? 0.0).clamp(0.0, 24.0),
         clockPrimaryColor: pColor,
         clockAccentColor: aColor,
+        clockOutlineColor: oColor,
         subjectRimGlowColor: aColor,
-        clockGlassBlur: layout == ClockLayoutStyle.glassCard ? 14.0 : 0.0,
-        clockOutlineWidth: (layout == ClockLayoutStyle.hollowOutline ||
-                layout == ClockLayoutStyle.neonGlow)
-            ? 2.2
-            : 0.0,
       );
 
       return MasterpieceSuggestion(
@@ -390,12 +383,8 @@ Each recipe object MUST use these exact keys and allowed enum values:
   static int _parseHex(String? hex, int fallback) {
     if (hex == null) return fallback;
     final clean = hex.replaceAll('#', '').trim();
-    if (clean.length == 6) {
-      return int.tryParse('FF$clean', radix: 16) ?? fallback;
-    }
-    if (clean.length == 8) {
-      return int.tryParse(clean, radix: 16) ?? fallback;
-    }
+    if (clean.length == 6) return int.tryParse('FF$clean', radix: 16) ?? fallback;
+    if (clean.length == 8) return int.tryParse(clean, radix: 16) ?? fallback;
     return fallback;
   }
 }

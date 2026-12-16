@@ -1,25 +1,36 @@
 import 'dart:convert';
 
 enum ClockLayoutStyle {
-  classicWide,      // 10:07
-  stackedGiant,     // 10 over 07 (iconic depth poster)
-  magazineOffset,   // staggered 10 / 07
-  splitFrame,       // 10 left, 07 right framing subject!
-  glassCard,        // refractive frosted pill card
-  neonGlow,         // OLED glowing tube
-  hollowOutline,    // transparent fill + outline (subject visible through!)
-  gradientLuxury,   // 2-tone gradient numerals
-  verticalSide,     // editorial side column
-  swissMinimal,     // ultra-clean minimal with hairline bar
+  depthpixBubbleStacked, // Signature DepthPix: White Hours + Yellow Minutes + Thick Black Outline!
+  iphoneLongStretch,     // iOS 26 tall stretched clock behind subject
+  iphoneBigBold,         // iPhone Big heavy display numerals
+  iphoneSmallCompact,    // iPhone Compact clean top clock
+  iphoneLiquidGlass,     // iOS 26 translucent Liquid Glass glowing numerals
+  classicWide,           // Standard clean horizontal 06:21
+  stackedGiant,          // Giant 2-line 06 over 21
+  magazineOffset,        // Staggered editorial 06 / 21
+  splitFrame,            // 06 left, 21 right framing subject
+  glassCard,             // Frosted glass pill card
+  neonGlow,              // OLED neon tube glow
+  hollowOutline,         // Transparent fill + crisp outline
+  gradientLuxury,        // 2-tone gradient numerals
+  verticalSide,          // Side column editorial
+  swissMinimal,          // Minimal with hairline bar
+}
+
+enum ClockScriptMode {
+  english,
+  gujarati,
 }
 
 enum DateStylePreset {
-  minimalCaps,      // FRIDAY, 11 DECEMBER
-  frostedPill,      // glass capsule badge
-  accentDivider,    // — FRI • 11 DEC —
-  editorialPair,    // BIG DAY + small date
-  outlinedTag,      // sharp gallery border tag
-  hidden,           // hide date
+  comicItalic,   // Signature DepthPix bold italic/brush date (13 DEC 2026)
+  minimalCaps,
+  frostedPill,
+  accentDivider,
+  editorialPair,
+  outlinedTag,
+  hidden,
 }
 
 enum DatePosition {
@@ -82,7 +93,7 @@ class SubjectBounds {
 }
 
 class DepthWallpaperConfig {
-  final String originalImagePath; // EXIF-normalized upright JPEG path
+  final String originalImagePath;
   final String foregroundCutoutPath;
   final String depthMapPath;
   final String depthEngineUsed;
@@ -92,26 +103,35 @@ class DepthWallpaperConfig {
   final List<String> detectedLabels;
   final String detectedArchetype;
 
-  // Clock Layer Order (SOLVES: "object hides clock in portrait, bring clock front")
-  final bool clockInFront; // true = clock ABOVE subject, false = 3D depth BEHIND subject
+  // Z-Order
+  final bool clockInFront;
   final bool enableDepthOcclusion;
 
-  // Clock Style, Typography & Placement
+  // Clock Layout, Colors, Outline & Optional Vertical DepthPix Ribbon
   final ClockLayoutStyle clockLayout;
+  final ClockScriptMode clockScript;
   final String fontFamily;
   final String? customFontPath;
+  final int clockWeight;
   final double clockScale;
   final double clockOffsetX;
   final double clockOffsetY;
   final double clockStretchY;
   final double clockLetterSpacing;
   final bool is24HourFormat;
-  final int clockPrimaryColor;
-  final int clockAccentColor;
+  final int clockPrimaryColor;   // Hours color (e.g., White)
+  final int clockAccentColor;    // Minutes color (e.g., Yellow)
+  final int clockOutlineColor;   // Stroke color (e.g., Black #111111)
   final double clockOpacity;
   final double clockGlassBlur;
-  final double clockOutlineWidth;
+  final double clockOutlineWidth; // 0.0 .. 8.0
   final double clockShadowStrength;
+
+  // DepthPix Vertical Backdrop Strip behind clock
+  final bool clockRibbonEnabled;
+  final int clockRibbonColor;
+  final double clockRibbonOpacity; // 0.0 .. 0.65
+  final double clockRibbonWidth;   // 0.30 .. 0.78 fraction of screen width
 
   // Date Styles & Controls
   final DateStylePreset dateStyle;
@@ -120,25 +140,25 @@ class DepthWallpaperConfig {
   final double dateScale;
   final int dateColor;
 
-  // Independent Background & Subject Zoom / Resize / Pan Controls
-  final double bgZoom;         // 0.85 .. 2.5
-  final double bgOffsetX;      // -0.45 .. 0.45
-  final double bgOffsetY;      // -0.45 .. 0.45
-  final double subjectScale;   // 0.55 .. 1.85 (independent subject zoom in/out!)
-  final double subjectOffsetX; // -0.45 .. 0.45
-  final double subjectOffsetY; // -0.45 .. 0.45
+  // Independent Background & Subject Zoom / Resize / Pan
+  final double bgZoom;
+  final double bgOffsetX;
+  final double bgOffsetY;
+  final double subjectScale;
+  final double subjectOffsetX;
+  final double subjectOffsetY;
 
-  // Optional Frame / Border
+  // Optional Frame
   final FrameStylePreset frameStyle;
   final int frameColor;
-  final double frameThickness; // 0.5 .. 3.0
+  final double frameThickness;
 
   // Split Grading & Blur
   final BackgroundLutPreset backgroundLut;
-  final double backgroundBlurSigma; // 0 .. 28 manual bokeh
-  final double backgroundDimming;   // 0 .. 0.65
-  final double subjectVibrance;     // 0.5 .. 1.6
-  final double subjectExposure;     // -0.3 .. 0.3
+  final double backgroundBlurSigma;
+  final double backgroundDimming;
+  final double subjectVibrance;
+  final double subjectExposure;
   final int subjectRimGlowColor;
   final double subjectRimGlowIntensity;
 
@@ -156,32 +176,39 @@ class DepthWallpaperConfig {
     required this.depthMapPath,
     this.depthEngineUsed = 'MLKit-ContinuousDepth',
     this.imageWidth = 1080,
-    this.imageHeight = 2340,
+    this.imageHeight = 2222,
     required this.subjectBounds,
     this.detectedLabels = const [],
-    this.detectedArchetype = 'Creative Studio',
+    this.detectedArchetype = 'DepthPix Studio',
     this.clockInFront = false,
     this.enableDepthOcclusion = true,
-    this.clockLayout = ClockLayoutStyle.classicWide,
-    this.fontFamily = 'Playfair Display',
+    this.clockLayout = ClockLayoutStyle.depthpixBubbleStacked,
+    this.clockScript = ClockScriptMode.english,
+    this.fontFamily = 'Fredoka',
     this.customFontPath,
-    this.clockScale = 1.0,
+    this.clockWeight = 800,
+    this.clockScale = 1.25,
     this.clockOffsetX = 0.0,
-    this.clockOffsetY = 0.14,
-    this.clockStretchY = 1.0,
-    this.clockLetterSpacing = -2.0,
+    this.clockOffsetY = 0.08,
+    this.clockStretchY = 1.05,
+    this.clockLetterSpacing = 2.0,
     this.is24HourFormat = false,
     this.clockPrimaryColor = 0xFFFFFFFF,
-    this.clockAccentColor = 0xFFE8D5B7,
-    this.clockOpacity = 0.96,
+    this.clockAccentColor = 0xFFFFEA00,
+    this.clockOutlineColor = 0xFF111111,
+    this.clockOpacity = 1.0,
     this.clockGlassBlur = 0.0,
-    this.clockOutlineWidth = 0.0,
-    this.clockShadowStrength = 0.30,
-    this.dateStyle = DateStylePreset.minimalCaps,
+    this.clockOutlineWidth = 4.2,
+    this.clockShadowStrength = 0.25,
+    this.clockRibbonEnabled = true,
+    this.clockRibbonColor = 0xFF8C7A2B,
+    this.clockRibbonOpacity = 0.28,
+    this.clockRibbonWidth = 0.56,
+    this.dateStyle = DateStylePreset.comicItalic,
     this.datePosition = DatePosition.aboveClock,
-    this.dateFormat = 'EEEE, d MMMM',
-    this.dateScale = 1.0,
-    this.dateColor = 0xFFE8D5B7,
+    this.dateFormat = 'dd MMM yyyy',
+    this.dateScale = 1.15,
+    this.dateColor = 0xFF111111,
     this.bgZoom = 1.0,
     this.bgOffsetX = 0.0,
     this.bgOffsetY = 0.0,
@@ -193,14 +220,14 @@ class DepthWallpaperConfig {
     this.frameThickness = 1.2,
     this.backgroundLut = BackgroundLutPreset.none,
     this.backgroundBlurSigma = 0.0,
-    this.backgroundDimming = 0.08,
-    this.subjectVibrance = 1.08,
+    this.backgroundDimming = 0.0,
+    this.subjectVibrance = 1.06,
     this.subjectExposure = 0.0,
     this.subjectRimGlowColor = 0xFFFFFFFF,
-    this.subjectRimGlowIntensity = 0.22,
+    this.subjectRimGlowIntensity = 0.0,
     this.parallaxStrength = 0.72,
-    this.relightingIntensity = 0.62,
-    this.atmosphericFogIntensity = 0.28,
+    this.relightingIntensity = 0.35,
+    this.atmosphericFogIntensity = 0.0,
     this.enableUltraHdrGainMap = true,
     this.enableTouchRipple = true,
     this.enableAmbientLuxSync = true,
@@ -219,9 +246,11 @@ class DepthWallpaperConfig {
     bool? clockInFront,
     bool? enableDepthOcclusion,
     ClockLayoutStyle? clockLayout,
+    ClockScriptMode? clockScript,
     String? fontFamily,
     String? customFontPath,
     bool clearCustomFont = false,
+    int? clockWeight,
     double? clockScale,
     double? clockOffsetX,
     double? clockOffsetY,
@@ -230,10 +259,15 @@ class DepthWallpaperConfig {
     bool? is24HourFormat,
     int? clockPrimaryColor,
     int? clockAccentColor,
+    int? clockOutlineColor,
     double? clockOpacity,
     double? clockGlassBlur,
     double? clockOutlineWidth,
     double? clockShadowStrength,
+    bool? clockRibbonEnabled,
+    int? clockRibbonColor,
+    double? clockRibbonOpacity,
+    double? clockRibbonWidth,
     DateStylePreset? dateStyle,
     DatePosition? datePosition,
     String? dateFormat,
@@ -275,9 +309,11 @@ class DepthWallpaperConfig {
       clockInFront: clockInFront ?? this.clockInFront,
       enableDepthOcclusion: enableDepthOcclusion ?? this.enableDepthOcclusion,
       clockLayout: clockLayout ?? this.clockLayout,
+      clockScript: clockScript ?? this.clockScript,
       fontFamily: fontFamily ?? this.fontFamily,
       customFontPath:
           clearCustomFont ? null : (customFontPath ?? this.customFontPath),
+      clockWeight: clockWeight ?? this.clockWeight,
       clockScale: clockScale ?? this.clockScale,
       clockOffsetX: clockOffsetX ?? this.clockOffsetX,
       clockOffsetY: clockOffsetY ?? this.clockOffsetY,
@@ -286,10 +322,15 @@ class DepthWallpaperConfig {
       is24HourFormat: is24HourFormat ?? this.is24HourFormat,
       clockPrimaryColor: clockPrimaryColor ?? this.clockPrimaryColor,
       clockAccentColor: clockAccentColor ?? this.clockAccentColor,
+      clockOutlineColor: clockOutlineColor ?? this.clockOutlineColor,
       clockOpacity: clockOpacity ?? this.clockOpacity,
       clockGlassBlur: clockGlassBlur ?? this.clockGlassBlur,
       clockOutlineWidth: clockOutlineWidth ?? this.clockOutlineWidth,
       clockShadowStrength: clockShadowStrength ?? this.clockShadowStrength,
+      clockRibbonEnabled: clockRibbonEnabled ?? this.clockRibbonEnabled,
+      clockRibbonColor: clockRibbonColor ?? this.clockRibbonColor,
+      clockRibbonOpacity: clockRibbonOpacity ?? this.clockRibbonOpacity,
+      clockRibbonWidth: clockRibbonWidth ?? this.clockRibbonWidth,
       dateStyle: dateStyle ?? this.dateStyle,
       datePosition: datePosition ?? this.datePosition,
       dateFormat: dateFormat ?? this.dateFormat,
@@ -336,8 +377,10 @@ class DepthWallpaperConfig {
         'clockInFront': clockInFront,
         'enableDepthOcclusion': enableDepthOcclusion,
         'clockLayout': clockLayout.name,
+        'clockScript': clockScript.name,
         'fontFamily': fontFamily,
         'customFontPath': customFontPath,
+        'clockWeight': clockWeight,
         'clockScale': clockScale,
         'clockOffsetX': clockOffsetX,
         'clockOffsetY': clockOffsetY,
@@ -346,10 +389,15 @@ class DepthWallpaperConfig {
         'is24HourFormat': is24HourFormat,
         'clockPrimaryColor': clockPrimaryColor,
         'clockAccentColor': clockAccentColor,
+        'clockOutlineColor': clockOutlineColor,
         'clockOpacity': clockOpacity,
         'clockGlassBlur': clockGlassBlur,
         'clockOutlineWidth': clockOutlineWidth,
         'clockShadowStrength': clockShadowStrength,
+        'clockRibbonEnabled': clockRibbonEnabled,
+        'clockRibbonColor': clockRibbonColor,
+        'clockRibbonOpacity': clockRibbonOpacity,
+        'clockRibbonWidth': clockRibbonWidth,
         'dateStyle': dateStyle.name,
         'datePosition': datePosition.name,
         'dateFormat': dateFormat,
@@ -380,6 +428,62 @@ class DepthWallpaperConfig {
       };
 
   String toJsonString() => jsonEncode(toJson());
+}
+
+class GujaratiLocaleHelper {
+  static const _digits = ['૦', '૧', '૨', '૩', '૪', '૫', '૬', '૭', '૮', '૯'];
+  static const _weekdays = [
+    '',
+    'સોમવાર',
+    'મંગળવાર',
+    'બુધવાર',
+    'ગુરુવાર',
+    'શુક્રવાર',
+    'શનિવાર',
+    'રવિવાર',
+  ];
+  static const _months = [
+    '',
+    'જાન્યુઆરી',
+    'ફેબ્રુઆરી',
+    'માર્ચ',
+    'એપ્રિલ',
+    'મે',
+    'જૂન',
+    'જુલાઈ',
+    'ઓગસ્ટ',
+    'સપ્ટેમ્બર',
+    'ઓક્ટોબર',
+    'નવેમ્બર',
+    'ડિસેમ્બર',
+  ];
+
+  static String toGujaratiDigits(String input) {
+    final sb = StringBuffer();
+    for (int i = 0; i < input.length; i++) {
+      final code = input.codeUnitAt(i);
+      if (code >= 48 && code <= 57) {
+        sb.write(_digits[code - 48]);
+      } else {
+        sb.writeCharCode(code);
+      }
+    }
+    return sb.toString();
+  }
+
+  static String formatGujaratiDate(DateTime dt, String formatPattern) {
+    final w = _weekdays[dt.weekday];
+    final m = _months[dt.month];
+    final d = toGujaratiDigits(dt.day.toString());
+    final y = toGujaratiDigits(dt.year.toString());
+    if (formatPattern == 'EEEE') return w;
+    if (formatPattern == 'MMMM d') return '$d $m';
+    if (formatPattern == 'dd MMM yyyy') return '$d $m $y';
+    if (formatPattern == 'dd . MM . yyyy') {
+      return '${toGujaratiDigits(dt.day.toString().padLeft(2, '0'))} . ${toGujaratiDigits(dt.month.toString().padLeft(2, '0'))} . $y';
+    }
+    return '$w, $d $m';
+  }
 }
 
 class SplitGradingLuts {

@@ -21,44 +21,78 @@ class _StudioScreenState extends State<StudioScreen> {
   final ImagePicker _picker = ImagePicker();
 
   DepthWallpaperConfig? _config;
+  String? _lastRawPickedPath;
   List<HarmonyPalette> _palettes = [];
   List<MasterpieceSuggestion> _suggestions = [];
   bool _isProcessing = false;
   bool _isAskingGemini = false;
+  bool _fullScreenPreview = false;
+  bool _autoRemoveBgTextOnUpload = true;
   String _statusMessage = '';
-  int _selectedTab = 0; // 0: Gallery, 1: AI, 2: Clock/Date, 3: Resize/Style, 4: 3D/Apply
+  int _selectedTab = 2; // 0: Gallery, 1: AI, 2: Clock/Date, 3: Colors/Edit, 4: 3D/Apply
+  int _fontTab = 0; // 0: DepthPix Comic, 1: iPhone, 2: Gujarati, 3: Studio
   String _selectedCategory = 'All';
   CanvasDragTarget _dragTarget = CanvasDragTarget.clock;
   String _geminiApiKey = '';
 
-  static const _allFonts = [
-    'Playfair Display',
-    'Outfit',
-    'Anton',
-    'Syne',
-    'Space Grotesk',
-    'Cinzel',
-    'Bebas Neue',
-    'Oswald',
-    'Bodoni Moda',
-    'Orbitron',
-    'Montserrat',
-    'Abril Fatface',
+  static const _depthpixFonts = [
+    ('Fredoka', 'Bubble Bold'),
+    ('Titan One', 'Cartoon Heavy'),
+    ('Bangers', 'Comic Slam'),
+    ('Luckiest Guy', 'Poster Pop'),
+    ('Permanent Marker', 'Brush Marker'),
+    ('Rubik Bubbles', 'Bubbly 3D'),
+  ];
+
+  static const _iphoneFonts = [
+    ('Inter', 'SF Pro Match'),
+    ('Onest', 'SF Pro Exact'),
+    ('Nunito', 'SF Rounded'),
+    ('Newsreader', 'New York Serif'),
+    ('DM Sans', 'iOS Clean'),
+    ('Manrope', 'iOS Modern'),
+  ];
+
+  static const _gujaratiFonts = [
+    ('Baloo Bhai 2', 'Baloo Bhai (બોલ્ડ)'),
+    ('Shrikhand', 'Shrikhand (શ્રીખંડ)'),
+    ('Noto Sans Gujarati', 'Noto Sans (સ્વચ્છ)'),
+    ('Anek Gujarati', 'Anek (આધુનિક)'),
+    ('Hind Vadodara', 'Hind Vadodara'),
+    ('Noto Serif Gujarati', 'Noto Serif (ક્લાસિક)'),
+    ('Rasa', 'Rasa (રસ)'),
+  ];
+
+  static const _studioFonts = [
+    ('Playfair Display', 'Playfair'),
+    ('Outfit', 'Outfit'),
+    ('Anton', 'Anton'),
+    ('Syne', 'Syne'),
+    ('Space Grotesk', 'Space Grotesk'),
+    ('Cinzel', 'Cinzel'),
+    ('Bebas Neue', 'Bebas Neue'),
+    ('Oswald', 'Oswald'),
+    ('Bodoni Moda', 'Bodoni'),
+    ('Orbitron', 'Orbitron'),
   ];
 
   static const _dateFormats = [
-    ('EEEE, d MMMM', 'Friday, 11 December'),
-    ('EEE, d MMM', 'Fri, 11 Dec'),
-    ('dd . MM . yyyy', '11 . 12 . 2026'),
-    ('MMMM d', 'December 11'),
-    ('EEE • dd/MM', 'Fri • 11/12'),
-    ('EEEE', 'Friday'),
+    ('dd MMM yyyy', '13 DEC 2026'),
+    ('EEEE, d MMMM', 'Sunday, 13 December'),
+    ('EEE, d MMM', 'Sun, 13 Dec'),
+    ('dd . MM . yyyy', '13 . 12 . 2026'),
+    ('MMMM d', 'December 13'),
+    ('EEEE', 'Sunday'),
   ];
 
   @override
   void initState() {
     super.initState();
     _loadSavedKey();
+    // Auto-load the bundled clean Panda 3D Live Wallpaper immediately on launch!
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _selectBuiltInWallpaper(WallpaperGalleryService.catalog.first);
+    });
   }
 
   Future<void> _loadSavedKey() async {
@@ -72,19 +106,36 @@ class _StudioScreenState extends State<StudioScreen> {
       imageQuality: 98,
     );
     if (picked == null) return;
-    await _loadAndAnalyzeImagePath(picked.path);
+    _lastRawPickedPath = picked.path;
+    await _loadAndAnalyzeImagePath(
+      picked.path,
+      removeBackgroundText: _autoRemoveBgTextOnUpload,
+    );
+  }
+
+  Future<void> _rerunCleanBackgroundFonts({bool deepTopClean = false}) async {
+    final src = _lastRawPickedPath ?? _config?.originalImagePath;
+    if (src == null || src.isEmpty) return;
+    await _loadAndAnalyzeImagePath(
+      src,
+      removeBackgroundText: true,
+      cleanTopBackdrop: deepTopClean,
+    );
   }
 
   Future<void> _selectBuiltInWallpaper(BuiltInWallpaperItem item) async {
     setState(() {
       _isProcessing = true;
-      _statusMessage = item.isOfflineProcedural
-          ? 'Generating high-res 3D "${item.title}"...'
-          : 'Downloading "${item.title}"...';
+      _statusMessage = item.bundledAssetPath != null
+          ? 'Preparing "${item.title}" 3D Live Wallpaper...'
+          : (item.isOfflineProcedural
+              ? 'Generating high-res 3D "${item.title}"...'
+              : 'Downloading "${item.title}"...');
     });
     try {
       final path = await WallpaperGalleryService.resolveWallpaperFile(item);
-      await _loadAndAnalyzeImagePath(path);
+      _lastRawPickedPath = path;
+      await _loadAndAnalyzeImagePath(path, removeBackgroundText: false);
     } catch (e) {
       setState(() => _isProcessing = false);
       if (mounted) {
@@ -95,19 +146,25 @@ class _StudioScreenState extends State<StudioScreen> {
     }
   }
 
-  Future<void> _loadAndAnalyzeImagePath(String rawPath) async {
+  Future<void> _loadAndAnalyzeImagePath(
+    String rawPath, {
+    bool removeBackgroundText = false,
+    bool cleanTopBackdrop = false,
+  }) async {
     setState(() {
       _isProcessing = true;
-      _statusMessage =
-          'Fixing EXIF orientation & running on-device Neural 2.5D Depth...';
+      _statusMessage = removeBackgroundText
+          ? 'Erasing background fonts/clocks & running 3D Depth AI...'
+          : 'Running on-device 3D Subject Depth & Color Engine...';
     });
 
     try {
-      final seg = await NativeDepthBridge.analyzeAndBuildDepthMap(rawPath);
+      final seg = await NativeDepthBridge.analyzeAndBuildDepthMap(
+        rawPath,
+        removeBackgroundText: removeBackgroundText,
+        cleanTopBackdrop: cleanTopBackdrop,
+      );
 
-      setState(() {
-        _statusMessage = 'Computing Material HCT Color Harmony & AI Layouts...';
-      });
       final palettes =
           await ColorHarmonyEngine.analyzeImage(seg.normalizedImagePath);
 
@@ -128,22 +185,18 @@ class _StudioScreenState extends State<StudioScreen> {
         _suggestions = suggestions;
         _config = suggestions.first.config;
         _isProcessing = false;
-        _selectedTab = 1; // Jump straight into AI Suggestions
       });
 
       NativeDepthBridge.syncLiveWallpaperConfig(suggestions.first.config);
 
-      if (mounted) {
-        final highWarn = seg.subjectBounds.top < 0.24
-            ? ' • Tip: Tap "Clock Front" or drag Subject down!'
-            : '';
+      if (mounted && removeBackgroundText) {
+        final msg = cleanTopBackdrop
+            ? 'Deep-cleaned top background & removed ${seg.removedTextBlocks} text blocks!'
+            : (seg.removedTextBlocks > 0
+                ? 'Auto-removed ${seg.removedTextBlocks} background text/clock blocks!'
+                : 'No small OCR text found — use "Deep Clean Top" for giant graphic clocks.');
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            behavior: SnackBarBehavior.floating,
-            content: Text(
-              'Ready (${seg.imageWidth}×${seg.imageHeight}) • ${suggestions.first.config.detectedArchetype}$highWarn',
-            ),
-          ),
+          SnackBar(behavior: SnackBarBehavior.floating, content: Text(msg)),
         );
       }
     } catch (e) {
@@ -177,7 +230,7 @@ class _StudioScreenState extends State<StudioScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Gemini Vision analyzes your photo subject, clothing, and lighting to invent 4 bespoke clock, date, color, frame & blur designs.',
+                'Gemini Vision analyzes your photo subject and colors to invent 4 bespoke DepthPix, iPhone, or Gujarati designs.',
                 style: TextStyle(fontSize: 12.5),
               ),
               const SizedBox(height: 12),
@@ -195,7 +248,7 @@ class _StudioScreenState extends State<StudioScreen> {
                 controller: moodController,
                 decoration: const InputDecoration(
                   labelText: 'Optional Mood / Style Prompt',
-                  hintText: 'e.g., Luxury Vogue, Cyber Neon, Clean Minimal...',
+                  hintText: 'e.g., Cute Panda Comic, iOS Long, Gujarati Royal...',
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -218,16 +271,7 @@ class _StudioScreenState extends State<StudioScreen> {
 
     if (confirmed != true) return;
     final key = keyController.text.trim();
-    if (key.isEmpty) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content:
-                  Text('Get a free key at aistudio.google.com and paste it.')),
-        );
-      }
-      return;
-    }
+    if (key.isEmpty) return;
 
     await NativeDepthBridge.saveGeminiApiKey(key);
     setState(() {
@@ -247,14 +291,6 @@ class _StudioScreenState extends State<StudioScreen> {
         _isAskingGemini = false;
       });
       NativeDepthBridge.syncLiveWallpaperConfig(aiPicks.first.config);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            behavior: SnackBarBehavior.floating,
-            content: Text('Gemini AI crafted 4 bespoke styles for your photo!'),
-          ),
-        );
-      }
     } catch (e) {
       setState(() => _isAskingGemini = false);
       if (mounted) {
@@ -298,7 +334,7 @@ class _StudioScreenState extends State<StudioScreen> {
         const SnackBar(
           behavior: SnackBarBehavior.floating,
           content: Text(
-            'Applied! On One UI 9.0, hide the stock clock via Good Lock > LockStar if you want only Magic Wall 3D clock.',
+            'Tap "Set wallpaper" -> Lock & Home screen! Tip: Hide Samsung stock clock via Good Lock > LockStar.',
           ),
           duration: Duration(seconds: 5),
         ),
@@ -314,7 +350,7 @@ class _StudioScreenState extends State<StudioScreen> {
         SnackBar(
           behavior: SnackBarBehavior.floating,
           content: Text(
-            'Saved ${out['hdrMode']} wallpaper + PNG cutout to Pictures/MagicWall3D!',
+            'Saved ${out['hdrMode']} clean wallpaper + transparent PNG cutout to Pictures/MagicWall3D!',
           ),
         ),
       );
@@ -325,26 +361,82 @@ class _StudioScreenState extends State<StudioScreen> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
 
+    // DepthPix Full-Screen Preview Mode (just like 1000509778.jpg!)
+    if (_fullScreenPreview && _config != null) {
+      return Scaffold(
+        backgroundColor: Colors.black,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            DepthCanvasPreview(
+              config: _config!,
+              dragTarget: _dragTarget,
+              fullScreenClean: true,
+              onDragDelta: (d) => _handleDrag(d),
+              onPinchScale: (s) => _handlePinch(s),
+            ),
+            SafeArea(
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        IconButton.filledTonal(
+                          onPressed: () =>
+                              setState(() => _fullScreenPreview = false),
+                          icon: const Icon(Icons.arrow_back),
+                        ),
+                        FilledButton.tonalIcon(
+                          onPressed: () =>
+                              setState(() => _fullScreenPreview = false),
+                          icon: const Icon(Icons.check_box, size: 18),
+                          label: const Text('Preview'),
+                        ),
+                      ],
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: FilledButton.icon(
+                        onPressed: _applyLiveWallpaper,
+                        icon: const Icon(Icons.wallpaper_rounded),
+                        label: const Text('Set as 3D Live Wallpaper'),
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 28, vertical: 14),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: const Text(
-          'Magic Wall 3D v3',
+          'Magic Wall 3D v4',
           style: TextStyle(fontWeight: FontWeight.w800),
         ),
         actions: [
           if (_config != null)
             TextButton.icon(
-              onPressed: () => _updateConfig(
-                _config!.copyWith(clockInFront: !_config!.clockInFront),
-              ),
-              icon: Icon(
-                _config!.clockInFront ? Icons.flip_to_front : Icons.layers,
-                size: 18,
-              ),
-              label: Text(
-                _config!.clockInFront ? 'Clock: Front' : 'Clock: 3D Depth',
-                style: const TextStyle(fontSize: 12),
-              ),
+              onPressed: () => setState(() => _fullScreenPreview = true),
+              icon: const Icon(Icons.check_box_outlined, size: 18),
+              label: const Text('Preview', style: TextStyle(fontSize: 12)),
+            ),
+          if (_config != null)
+            IconButton(
+              tooltip: 'Set Live Wallpaper',
+              icon: const Icon(Icons.wallpaper_rounded),
+              onPressed: _applyLiveWallpaper,
             ),
           IconButton(
             tooltip: 'Upload from phone gallery',
@@ -357,10 +449,51 @@ class _StudioScreenState extends State<StudioScreen> {
         child: _isProcessing
             ? _buildLoadingView()
             : _config == null
-                ? _buildGalleryHome(cs)
+                ? _buildWallpaperCatalogGrid(cs)
                 : _buildStudioWorkspace(cs),
       ),
     );
+  }
+
+  void _handleDrag(Offset delta) {
+    final cfg = _config!;
+    switch (_dragTarget) {
+      case CanvasDragTarget.clock:
+        _updateConfig(cfg.copyWith(
+          clockOffsetX: (cfg.clockOffsetX + delta.dx).clamp(-0.40, 0.40),
+          clockOffsetY: (cfg.clockOffsetY + delta.dy).clamp(0.03, 0.68),
+        ));
+        break;
+      case CanvasDragTarget.subject:
+        _updateConfig(cfg.copyWith(
+          subjectOffsetX: (cfg.subjectOffsetX + delta.dx).clamp(-0.45, 0.45),
+          subjectOffsetY: (cfg.subjectOffsetY + delta.dy).clamp(-0.45, 0.45),
+        ));
+        break;
+      case CanvasDragTarget.background:
+        _updateConfig(cfg.copyWith(
+          bgOffsetX: (cfg.bgOffsetX + delta.dx).clamp(-0.40, 0.40),
+          bgOffsetY: (cfg.bgOffsetY + delta.dy).clamp(-0.40, 0.40),
+        ));
+        break;
+    }
+  }
+
+  void _handlePinch(double scaleDelta) {
+    final cfg = _config!;
+    if (_dragTarget == CanvasDragTarget.subject) {
+      _updateConfig(cfg.copyWith(
+        subjectScale: (cfg.subjectScale * scaleDelta).clamp(0.55, 1.85),
+      ));
+    } else if (_dragTarget == CanvasDragTarget.background) {
+      _updateConfig(cfg.copyWith(
+        bgZoom: (cfg.bgZoom * scaleDelta).clamp(0.85, 2.50),
+      ));
+    } else {
+      _updateConfig(cfg.copyWith(
+        clockScale: (cfg.clockScale * scaleDelta).clamp(0.45, 1.85),
+      ));
+    }
   }
 
   Widget _buildLoadingView() {
@@ -379,67 +512,13 @@ class _StudioScreenState extends State<StudioScreen> {
     );
   }
 
-  /// Rich start screen with Upload CTA + Built-in Vast Wallpaper Gallery!
-  Widget _buildGalleryHome(ColorScheme cs) {
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-          child: Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  cs.primaryContainer.withValues(alpha: 0.65),
-                  cs.tertiaryContainer.withValues(alpha: 0.45),
-                ],
-              ),
-              borderRadius: BorderRadius.circular(22),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.auto_awesome_motion_rounded, size: 38),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Upload Photo or Pick a Studio Wallpaper',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w800, fontSize: 15),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '10 Clock Styles • 6 Date Styles • 8 Frames • Subject Zoom & AI Stylist',
-                        style: TextStyle(
-                            fontSize: 11.5, color: cs.onSurfaceVariant),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  onPressed: _pickFromGallery,
-                  icon: const Icon(Icons.upload_rounded, size: 18),
-                  label: const Text('Upload'),
-                ),
-              ],
-            ),
-          ),
-        ),
-        Expanded(child: _buildWallpaperCatalogGrid(cs)),
-      ],
-    );
-  }
-
   Widget _buildStudioWorkspace(ColorScheme cs) {
     final cfg = _config!;
     return Column(
       children: [
-        // Quick Drag-Mode Pill Bar right above preview
+        // Top Quick Action Strip: Move Mode + Clock Front/Behind Toggle
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -447,91 +526,53 @@ class _StudioScreenState extends State<StudioScreen> {
                 segments: const [
                   ButtonSegment(
                       value: CanvasDragTarget.clock,
-                      label: Text('Move Clock', style: TextStyle(fontSize: 11)),
-                      icon: Icon(Icons.schedule, size: 14)),
+                      label: Text('Clock', style: TextStyle(fontSize: 11))),
                   ButtonSegment(
                       value: CanvasDragTarget.subject,
-                      label:
-                          Text('Move Subject', style: TextStyle(fontSize: 11)),
-                      icon: Icon(Icons.person_pin, size: 14)),
+                      label: Text('Subject', style: TextStyle(fontSize: 11))),
                   ButtonSegment(
                       value: CanvasDragTarget.background,
-                      label: Text('Move Photo', style: TextStyle(fontSize: 11)),
-                      icon: Icon(Icons.crop_free, size: 14)),
+                      label: Text('Photo', style: TextStyle(fontSize: 11))),
                 ],
                 selected: {_dragTarget},
                 onSelectionChanged: (s) =>
                     setState(() => _dragTarget = s.first),
                 showSelectedIcon: false,
-                style: const ButtonStyle(
-                  visualDensity: VisualDensity.compact,
+                style: const ButtonStyle(visualDensity: VisualDensity.compact),
+              ),
+              const SizedBox(width: 8),
+              ActionChip(
+                avatar: Icon(
+                  cfg.clockInFront ? Icons.flip_to_front : Icons.layers,
+                  size: 15,
                 ),
+                label: Text(cfg.clockInFront ? 'Front' : '3D Depth',
+                    style: const TextStyle(fontSize: 11)),
+                onPressed: () =>
+                    _updateConfig(cfg.copyWith(clockInFront: !cfg.clockInFront)),
               ),
             ],
           ),
         ),
 
-        // Live Interactive 2.5D Preview (Supports Drag + Pinch Zoom!)
+        // Interactive 2.5D Preview
         Expanded(
           flex: 5,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 38, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 42, vertical: 4),
             child: AspectRatio(
               aspectRatio: 9 / 19.5,
               child: DepthCanvasPreview(
                 config: cfg,
                 dragTarget: _dragTarget,
-                onDragDelta: (delta) {
-                  switch (_dragTarget) {
-                    case CanvasDragTarget.clock:
-                      _updateConfig(cfg.copyWith(
-                        clockOffsetX:
-                            (cfg.clockOffsetX + delta.dx).clamp(-0.40, 0.40),
-                        clockOffsetY:
-                            (cfg.clockOffsetY + delta.dy).clamp(0.05, 0.68),
-                      ));
-                      break;
-                    case CanvasDragTarget.subject:
-                      _updateConfig(cfg.copyWith(
-                        subjectOffsetX:
-                            (cfg.subjectOffsetX + delta.dx).clamp(-0.45, 0.45),
-                        subjectOffsetY:
-                            (cfg.subjectOffsetY + delta.dy).clamp(-0.45, 0.45),
-                      ));
-                      break;
-                    case CanvasDragTarget.background:
-                      _updateConfig(cfg.copyWith(
-                        bgOffsetX:
-                            (cfg.bgOffsetX + delta.dx).clamp(-0.40, 0.40),
-                        bgOffsetY:
-                            (cfg.bgOffsetY + delta.dy).clamp(-0.40, 0.40),
-                      ));
-                      break;
-                  }
-                },
-                onPinchScale: (scaleDelta) {
-                  if (_dragTarget == CanvasDragTarget.subject) {
-                    _updateConfig(cfg.copyWith(
-                      subjectScale:
-                          (cfg.subjectScale * scaleDelta).clamp(0.55, 1.85),
-                    ));
-                  } else if (_dragTarget == CanvasDragTarget.background) {
-                    _updateConfig(cfg.copyWith(
-                      bgZoom: (cfg.bgZoom * scaleDelta).clamp(0.85, 2.50),
-                    ));
-                  } else {
-                    _updateConfig(cfg.copyWith(
-                      clockScale:
-                          (cfg.clockScale * scaleDelta).clamp(0.55, 1.75),
-                    ));
-                  }
-                },
+                onDragDelta: _handleDrag,
+                onPinchScale: _handlePinch,
               ),
             ),
           ),
         ),
 
-        // 5-Tab Full Customization Deck
+        // 5-Tab Studio Control Deck
         Expanded(
           flex: 5,
           child: Container(
@@ -552,13 +593,13 @@ class _StudioScreenState extends State<StudioScreen> {
                         icon: Icon(Icons.photo_library_outlined),
                         label: 'Gallery'),
                     NavigationDestination(
-                        icon: Icon(Icons.auto_awesome), label: 'AI Stylist'),
+                        icon: Icon(Icons.auto_awesome), label: 'Presets'),
                     NavigationDestination(
                         icon: Icon(Icons.schedule), label: 'Clock/Date'),
                     NavigationDestination(
-                        icon: Icon(Icons.tune), label: 'Resize/Edit'),
+                        icon: Icon(Icons.tune), label: 'Clean/Edit'),
                     NavigationDestination(
-                        icon: Icon(Icons.view_in_ar), label: '3D/Apply'),
+                        icon: Icon(Icons.wallpaper_rounded), label: 'Apply 3D'),
                   ],
                 ),
                 Expanded(
@@ -586,17 +627,31 @@ class _StudioScreenState extends State<StudioScreen> {
 
     return Column(
       children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
+          child: Row(
+            children: [
+              Expanded(
+                child: FilledButton.tonalIcon(
+                  onPressed: _pickFromGallery,
+                  icon: const Icon(Icons.upload_rounded, size: 18),
+                  label: const Text('Upload Photo / Screenshot'),
+                ),
+              ),
+            ],
+          ),
+        ),
         SizedBox(
-          height: 44,
+          height: 42,
           child: ListView.separated(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
             scrollDirection: Axis.horizontal,
             itemCount: WallpaperGalleryService.categories.length,
             separatorBuilder: (_, __) => const SizedBox(width: 8),
             itemBuilder: (_, i) {
               final cat = WallpaperGalleryService.categories[i];
               return ChoiceChip(
-                label: Text(cat, style: const TextStyle(fontSize: 12)),
+                label: Text(cat, style: const TextStyle(fontSize: 11.5)),
                 selected: _selectedCategory == cat,
                 onSelected: (_) => setState(() => _selectedCategory = cat),
               );
@@ -631,7 +686,9 @@ class _StudioScreenState extends State<StudioScreen> {
                           ),
                         ),
                       ),
-                      if (item.imageUrl != null)
+                      if (item.bundledAssetPath != null)
+                        Image.asset(item.bundledAssetPath!, fit: BoxFit.cover)
+                      else if (item.imageUrl != null)
                         Image.network(
                           item.imageUrl!,
                           fit: BoxFit.cover,
@@ -653,7 +710,15 @@ class _StudioScreenState extends State<StudioScreen> {
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              if (item.isOfflineProcedural)
+                              if (item.bundledAssetPath != null)
+                                const Text(
+                                  'CLEAN 3D',
+                                  style: TextStyle(
+                                      fontSize: 8,
+                                      color: Color(0xFFFFEA00),
+                                      fontWeight: FontWeight.w900),
+                                )
+                              else if (item.isOfflineProcedural)
                                 const Text(
                                   'OFFLINE 3D',
                                   style: TextStyle(
@@ -688,18 +753,18 @@ class _StudioScreenState extends State<StudioScreen> {
   Widget _buildActiveControlTab(DepthWallpaperConfig cfg, ColorScheme cs) {
     switch (_selectedTab) {
       case 1:
-        return _buildAiWizardTab(cfg, cs);
+        return _buildAiPresetsTab(cfg, cs);
       case 2:
         return _buildClockAndDateTab(cfg);
       case 3:
-        return _buildResizeBlurFramesTab(cfg);
+        return _buildCleanAndEditTab(cfg);
       case 4:
       default:
         return _build3DAndApplyTab(cfg);
     }
   }
 
-  Widget _buildAiWizardTab(DepthWallpaperConfig cfg, ColorScheme cs) {
+  Widget _buildAiPresetsTab(DepthWallpaperConfig cfg, ColorScheme cs) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -713,7 +778,7 @@ class _StudioScreenState extends State<StudioScreen> {
               : const Icon(Icons.auto_awesome),
           label: Text(_isAskingGemini
               ? 'Gemini AI is designing 4 custom styles...'
-              : 'Ask Gemini Vision AI Stylist (Custom Prompt)'),
+              : 'Ask Gemini Vision AI Stylist'),
         ),
         const SizedBox(height: 10),
         ..._suggestions.map(
@@ -725,7 +790,7 @@ class _StudioScreenState extends State<StudioScreen> {
                   Expanded(
                     child: Text(s.title,
                         style: const TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 14)),
+                            fontWeight: FontWeight.w700, fontSize: 13.5)),
                   ),
                   Container(
                     padding:
@@ -744,7 +809,7 @@ class _StudioScreenState extends State<StudioScreen> {
                   ),
                 ],
               ),
-              subtitle: Text(s.subtitle, style: const TextStyle(fontSize: 12)),
+              subtitle: Text(s.subtitle, style: const TextStyle(fontSize: 11.5)),
               trailing: const Icon(Icons.arrow_forward_ios, size: 13),
               onTap: () => _updateConfig(s.config),
             ),
@@ -755,21 +820,127 @@ class _StudioScreenState extends State<StudioScreen> {
   }
 
   Widget _buildClockAndDateTab(DepthWallpaperConfig cfg) {
+    final activeFontList = _fontTab == 0
+        ? _depthpixFonts
+        : (_fontTab == 1
+            ? _iphoneFonts
+            : (_fontTab == 2 ? _gujaratiFonts : _studioFonts));
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // SOLVES: Bring Clock Front vs 3D Behind Subject!
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Bring Clock to Front (Always Visible)'),
-          subtitle: const Text(
-              'Turn ON if portrait/subject hides the clock; OFF for 3D depth overlap'),
-          value: cfg.clockInFront,
-          onChanged: (v) => _updateConfig(cfg.copyWith(clockInFront: v)),
+        const Text('Quick Lock Screen Style Presets',
+            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            ActionChip(
+              label: const Text('DepthPix Stacked',
+                  style: TextStyle(fontSize: 11.5)),
+              onPressed: () => _updateConfig(cfg.copyWith(
+                clockLayout: ClockLayoutStyle.depthpixBubbleStacked,
+                fontFamily: 'Fredoka',
+                clockScale: 1.28,
+                clockStretchY: 1.06,
+                clockOutlineWidth: 4.5,
+                clockPrimaryColor: 0xFFFFFFFF,
+                clockAccentColor: 0xFFFFEA00,
+                clockOutlineColor: 0xFF111111,
+                dateStyle: DateStylePreset.comicItalic,
+              )),
+            ),
+            ActionChip(
+              label: const Text('iOS Small', style: TextStyle(fontSize: 11.5)),
+              onPressed: () => _updateConfig(cfg.copyWith(
+                clockLayout: ClockLayoutStyle.iphoneSmallCompact,
+                fontFamily: 'Inter',
+                clockScale: 0.72,
+                clockStretchY: 1.0,
+                clockOutlineWidth: 0.0,
+                clockRibbonEnabled: false,
+              )),
+            ),
+            ActionChip(
+              label: const Text('iOS Big', style: TextStyle(fontSize: 11.5)),
+              onPressed: () => _updateConfig(cfg.copyWith(
+                clockLayout: ClockLayoutStyle.iphoneBigBold,
+                fontFamily: 'Inter',
+                clockScale: 1.24,
+                clockStretchY: 1.15,
+                clockOutlineWidth: 0.0,
+                clockRibbonEnabled: false,
+              )),
+            ),
+            ActionChip(
+              label: const Text('iOS Long', style: TextStyle(fontSize: 11.5)),
+              onPressed: () => _updateConfig(cfg.copyWith(
+                clockLayout: ClockLayoutStyle.iphoneLongStretch,
+                fontFamily: 'Inter',
+                clockScale: 1.08,
+                clockStretchY: 1.90,
+                clockOutlineWidth: 0.0,
+                clockRibbonEnabled: false,
+              )),
+            ),
+            ActionChip(
+              label:
+                  const Text('Liquid Glass', style: TextStyle(fontSize: 11.5)),
+              onPressed: () => _updateConfig(cfg.copyWith(
+                clockLayout: ClockLayoutStyle.iphoneLiquidGlass,
+                fontFamily: 'Nunito',
+                clockScale: 1.16,
+                clockStretchY: 1.45,
+                clockOpacity: 0.75,
+                clockRibbonEnabled: false,
+              )),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            const Text('Script:',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: SegmentedButton<ClockScriptMode>(
+                segments: const [
+                  ButtonSegment(
+                      value: ClockScriptMode.english,
+                      label: Text('English (06:21)',
+                          style: TextStyle(fontSize: 11.5))),
+                  ButtonSegment(
+                      value: ClockScriptMode.gujarati,
+                      label: Text('ગુજરાતી (૦૬:૨૧)',
+                          style: TextStyle(fontSize: 11.5))),
+                ],
+                selected: {cfg.clockScript},
+                onSelectionChanged: (s) {
+                  final nextScript = s.first;
+                  final autoFont = nextScript == ClockScriptMode.gujarati &&
+                          !_gujaratiFonts.any((g) => g.$1 == cfg.fontFamily)
+                      ? 'Baloo Bhai 2'
+                      : cfg.fontFamily;
+                  setState(() {
+                    if (nextScript == ClockScriptMode.gujarati) _fontTab = 2;
+                  });
+                  _updateConfig(cfg.copyWith(
+                    clockScript: nextScript,
+                    fontFamily: autoFont,
+                  ));
+                },
+                showSelectedIcon: false,
+                style: const ButtonStyle(visualDensity: VisualDensity.compact),
+              ),
+            ),
+          ],
         ),
 
         const Divider(),
-        const Text('Inbuilt Clock Styles (10 Layouts)',
+        const Text('All 15 Inbuilt Clock Layouts',
             style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
         const SizedBox(height: 6),
         Wrap(
@@ -778,29 +949,51 @@ class _StudioScreenState extends State<StudioScreen> {
           children: ClockLayoutStyle.values.map((style) {
             return ChoiceChip(
               label: Text(_prettyEnum(style.name),
-                  style: const TextStyle(fontSize: 11.5)),
+                  style: const TextStyle(fontSize: 11)),
               selected: cfg.clockLayout == style,
               onSelected: (_) => _updateConfig(cfg.copyWith(
                 clockLayout: style,
-                clockGlassBlur: style == ClockLayoutStyle.glassCard ? 14.0 : 0.0,
+                clockOutlineWidth: style == ClockLayoutStyle.depthpixBubbleStacked
+                    ? 4.5
+                    : (style == ClockLayoutStyle.hollowOutline ? 2.6 : 0.0),
               )),
             );
           }).toList(),
         ),
 
         const SizedBox(height: 12),
-        const Text('Fonts (12 Curated + Custom .TTF/.OTF)',
+        const Text('Fonts (Comic / iPhone / ગુજરાતી / Custom .TTF)',
             style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
         const SizedBox(height: 6),
+        SegmentedButton<int>(
+          segments: const [
+            ButtonSegment(
+                value: 0, label: Text('Comic', style: TextStyle(fontSize: 10.5))),
+            ButtonSegment(
+                value: 1,
+                label: Text('iPhone', style: TextStyle(fontSize: 10.5))),
+            ButtonSegment(
+                value: 2,
+                label: Text('ગુજરાતી', style: TextStyle(fontSize: 10.5))),
+            ButtonSegment(
+                value: 3,
+                label: Text('Studio', style: TextStyle(fontSize: 10.5))),
+          ],
+          selected: {_fontTab},
+          onSelectionChanged: (s) => setState(() => _fontTab = s.first),
+          showSelectedIcon: false,
+          style: const ButtonStyle(visualDensity: VisualDensity.compact),
+        ),
+        const SizedBox(height: 8),
         Wrap(
           spacing: 6,
           runSpacing: 6,
           children: [
-            ..._allFonts.map((f) => ChoiceChip(
-                  label: Text(f, style: const TextStyle(fontSize: 11.5)),
-                  selected: cfg.fontFamily == f,
+            ...activeFontList.map((f) => ChoiceChip(
+                  label: Text(f.$2, style: const TextStyle(fontSize: 11.5)),
+                  selected: cfg.fontFamily == f.$1,
                   onSelected: (_) => _updateConfig(
-                      cfg.copyWith(fontFamily: f, clearCustomFont: true)),
+                      cfg.copyWith(fontFamily: f.$1, clearCustomFont: true)),
                 )),
             ActionChip(
               avatar: const Icon(Icons.font_download_outlined, size: 15),
@@ -812,57 +1005,48 @@ class _StudioScreenState extends State<StudioScreen> {
         ),
 
         const SizedBox(height: 10),
-        _sliderRow('Clock Size', cfg.clockScale, 0.55, 1.75,
+        _sliderRow('Clock Size', cfg.clockScale, 0.45, 1.85,
             (v) => _updateConfig(cfg.copyWith(clockScale: v))),
-        _sliderRow('Clock Height Stretch', cfg.clockStretchY, 0.75, 1.65,
+        _sliderRow('Long Stretch Height', cfg.clockStretchY, 0.75, 2.40,
             (v) => _updateConfig(cfg.copyWith(clockStretchY: v))),
-        _sliderRow('Clock Opacity', cfg.clockOpacity, 0.25, 1.0,
-            (v) => _updateConfig(cfg.copyWith(clockOpacity: v))),
-        _sliderRow('Outline Stroke', cfg.clockOutlineWidth, 0.0, 4.0,
+        _sliderRow('Outline Width', cfg.clockOutlineWidth, 0.0, 7.0,
             (v) => _updateConfig(cfg.copyWith(clockOutlineWidth: v))),
+        _sliderRow(
+            'Thickness (Weight)',
+            cfg.clockWeight.toDouble(),
+            100,
+            900,
+            (v) => _updateConfig(
+                cfg.copyWith(clockWeight: (v / 100).round() * 100))),
+
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('24-Hour Clock'),
-          value: cfg.is24HourFormat,
-          onChanged: (v) => _updateConfig(cfg.copyWith(is24HourFormat: v)),
+          title: const Text('Vertical Center Strip Behind Clock'),
+          value: cfg.clockRibbonEnabled,
+          onChanged: (v) => _updateConfig(cfg.copyWith(clockRibbonEnabled: v)),
         ),
+        if (cfg.clockRibbonEnabled)
+          _sliderRow('Strip Opacity', cfg.clockRibbonOpacity, 0.05, 0.65,
+              (v) => _updateConfig(cfg.copyWith(clockRibbonOpacity: v))),
 
         const Divider(),
-        const Text('Date Style & Layout',
+        const Text('Date Style & Format',
             style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
         const SizedBox(height: 6),
         Wrap(
           spacing: 6,
           runSpacing: 6,
-          children: DateStylePreset.values.map((ds) {
-            return ChoiceChip(
-              label: Text(_prettyEnum(ds.name),
-                  style: const TextStyle(fontSize: 11.5)),
-              selected: cfg.dateStyle == ds,
-              onSelected: (_) => _updateConfig(cfg.copyWith(dateStyle: ds)),
-            );
-          }).toList(),
-        ),
-        const SizedBox(height: 8),
-        const Text('Date Position',
-            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5)),
-        const SizedBox(height: 4),
-        Wrap(
-          spacing: 6,
-          children: DatePosition.values
-              .map((dp) => ChoiceChip(
-                    label: Text(_prettyEnum(dp.name),
+          children: DateStylePreset.values
+              .map((ds) => ChoiceChip(
+                    label: Text(_prettyEnum(ds.name),
                         style: const TextStyle(fontSize: 11.5)),
-                    selected: cfg.datePosition == dp,
+                    selected: cfg.dateStyle == ds,
                     onSelected: (_) =>
-                        _updateConfig(cfg.copyWith(datePosition: dp)),
+                        _updateConfig(cfg.copyWith(dateStyle: ds)),
                   ))
               .toList(),
         ),
-        const SizedBox(height: 8),
-        const Text('Date Format',
-            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5)),
-        const SizedBox(height: 4),
+        const SizedBox(height: 6),
         Wrap(
           spacing: 6,
           runSpacing: 6,
@@ -875,21 +1059,86 @@ class _StudioScreenState extends State<StudioScreen> {
                   ))
               .toList(),
         ),
-        const SizedBox(height: 6),
         _sliderRow('Date Size', cfg.dateScale, 0.65, 1.75,
             (v) => _updateConfig(cfg.copyWith(dateScale: v))),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('24-Hour Clock'),
+          value: cfg.is24HourFormat,
+          onChanged: (v) => _updateConfig(cfg.copyWith(is24HourFormat: v)),
+        ),
       ],
     );
   }
 
-  Widget _buildResizeBlurFramesTab(DepthWallpaperConfig cfg) {
+  Widget _buildCleanAndEditTab(DepthWallpaperConfig cfg) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // ON-DEVICE BACKGROUND TEXT / CLOCK REMOVER!
+        const Text('Remove Background Fonts / Clocks (On-Device AI)',
+            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+        const SizedBox(height: 6),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Auto-erase background text on upload'),
+          value: _autoRemoveBgTextOnUpload,
+          onChanged: (v) => setState(() => _autoRemoveBgTextOnUpload = v),
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: FilledButton.tonalIcon(
+                onPressed: () =>
+                    _rerunCleanBackgroundFonts(deepTopClean: false),
+                icon: const Icon(Icons.auto_fix_high, size: 17),
+                label: const Text('Erase Text/Clocks',
+                    style: TextStyle(fontSize: 12)),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => _rerunCleanBackgroundFonts(deepTopClean: true),
+                icon: const Icon(Icons.cleaning_services_outlined, size: 17),
+                label: const Text('Deep Clean Top',
+                    style: TextStyle(fontSize: 12)),
+              ),
+            ),
+          ],
+        ),
+
+        const Divider(),
+        const Text('Hours Color (Top Digits)',
+            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+        const SizedBox(height: 6),
+        _colorRow(
+          cfg.clockPrimaryColor,
+          (c) => _updateConfig(cfg.copyWith(clockPrimaryColor: c)),
+        ),
+        const SizedBox(height: 10),
+        const Text('Minutes Color (Bottom Digits)',
+            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+        const SizedBox(height: 6),
+        _colorRow(
+          cfg.clockAccentColor,
+          (c) => _updateConfig(cfg.copyWith(clockAccentColor: c)),
+        ),
+        const SizedBox(height: 10),
+        const Text('Outline & Date Color',
+            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+        const SizedBox(height: 6),
+        _colorRow(
+          cfg.clockOutlineColor,
+          (c) => _updateConfig(
+              cfg.copyWith(clockOutlineColor: c, dateColor: c)),
+        ),
+
+        const Divider(),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text('Subject & Photo Resize / Zoom',
+            const Text('Subject & Photo Resize / Blur',
                 style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
             TextButton(
               onPressed: () => _updateConfig(cfg.copyWith(
@@ -908,23 +1157,31 @@ class _StudioScreenState extends State<StudioScreen> {
             (v) => _updateConfig(cfg.copyWith(subjectScale: v))),
         _sliderRow('Subject Up / Down', cfg.subjectOffsetY, -0.40, 0.40,
             (v) => _updateConfig(cfg.copyWith(subjectOffsetY: v))),
-        _sliderRow('Subject Left / Right', cfg.subjectOffsetX, -0.40, 0.40,
-            (v) => _updateConfig(cfg.copyWith(subjectOffsetX: v))),
         _sliderRow('Photo Zoom In/Out', cfg.bgZoom, 0.85, 2.40,
             (v) => _updateConfig(cfg.copyWith(bgZoom: v))),
-
-        const Divider(),
-        const Text('Manual Background Blur & Grading',
-            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
         _sliderRow('Background Blur', cfg.backgroundBlurSigma, 0.0, 28.0,
             (v) => _updateConfig(cfg.copyWith(backgroundBlurSigma: v))),
         _sliderRow('Background Dimming', cfg.backgroundDimming, 0.0, 0.60,
             (v) => _updateConfig(cfg.copyWith(backgroundDimming: v))),
-        _sliderRow('Subject Vibrance', cfg.subjectVibrance, 0.6, 1.55,
-            (v) => _updateConfig(cfg.copyWith(subjectVibrance: v))),
-        _sliderRow('Subject Rim Glow', cfg.subjectRimGlowIntensity, 0.0, 1.0,
-            (v) => _updateConfig(cfg.copyWith(subjectRimGlowIntensity: v))),
+
+        const Divider(),
+        const Text('Optional Frames & LUTs',
+            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
         const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: FrameStylePreset.values
+              .map((f) => ChoiceChip(
+                    label: Text(_prettyEnum(f.name),
+                        style: const TextStyle(fontSize: 11)),
+                    selected: cfg.frameStyle == f,
+                    onSelected: (_) =>
+                        _updateConfig(cfg.copyWith(frameStyle: f)),
+                  ))
+              .toList(),
+        ),
+        const SizedBox(height: 8),
         Wrap(
           spacing: 6,
           children: BackgroundLutPreset.values
@@ -937,101 +1194,37 @@ class _StudioScreenState extends State<StudioScreen> {
                   ))
               .toList(),
         ),
-
-        const Divider(),
-        const Text('Optional Frames & Borders',
-            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: FrameStylePreset.values
-              .map((f) => ChoiceChip(
-                    label: Text(_prettyEnum(f.name),
-                        style: const TextStyle(fontSize: 11.5)),
-                    selected: cfg.frameStyle == f,
-                    onSelected: (_) =>
-                        _updateConfig(cfg.copyWith(frameStyle: f)),
-                  ))
-              .toList(),
-        ),
-        if (cfg.frameStyle != FrameStylePreset.none)
-          _sliderRow('Frame Thickness', cfg.frameThickness, 0.5, 3.0,
-              (v) => _updateConfig(cfg.copyWith(frameThickness: v))),
-
-        const Divider(),
-        const Text('Auto HCT Harmonies',
-            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
-        const SizedBox(height: 6),
-        SizedBox(
-          height: 54,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: _palettes.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 8),
-            itemBuilder: (_, i) {
-              final p = _palettes[i];
-              return GestureDetector(
-                onTap: () => _updateConfig(cfg.copyWith(
-                  clockPrimaryColor: p.clockPrimary.toARGB32(),
-                  clockAccentColor: p.clockAccent.toARGB32(),
-                  dateColor: p.clockAccent.toARGB32(),
-                  frameColor: p.clockPrimary.toARGB32(),
-                  subjectRimGlowColor: p.rimGlow.toARGB32(),
-                )),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.white24),
-                  ),
-                  child: Row(
-                    children: [
-                      CircleAvatar(radius: 10, backgroundColor: p.clockPrimary),
-                      const SizedBox(width: 5),
-                      CircleAvatar(radius: 8, backgroundColor: p.clockAccent),
-                      const SizedBox(width: 6),
-                      Text(p.name, style: const TextStyle(fontSize: 11.5)),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-
-        const SizedBox(height: 10),
-        const Text('Manual Clock / Date / Frame Color Picker',
-            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: ColorHarmonyEngine.manualSwatches.map((col) {
-            final selected = cfg.clockPrimaryColor == col.toARGB32();
-            return GestureDetector(
-              onTap: () => _updateConfig(cfg.copyWith(
-                clockPrimaryColor: col.toARGB32(),
-                dateColor: col.toARGB32(),
-                frameColor: col.toARGB32(),
-              )),
-              child: Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: col,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: selected ? Colors.deepPurpleAccent : Colors.white38,
-                    width: selected ? 3 : 1,
-                  ),
-                ),
-              ),
-            );
-          }).toList(),
-        ),
       ],
+    );
+  }
+
+  Widget _colorRow(int currentArgb, ValueChanged<int> onPick) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        const Color(0xFFFFFFFF),
+        const Color(0xFFFFEA00),
+        const Color(0xFF111111),
+        ...ColorHarmonyEngine.manualSwatches.skip(2),
+      ].map((col) {
+        final selected = currentArgb == col.toARGB32();
+        return GestureDetector(
+          onTap: () => onPick(col.toARGB32()),
+          child: Container(
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(
+              color: col,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: selected ? Colors.deepPurpleAccent : Colors.white38,
+                width: selected ? 3 : 1,
+              ),
+            ),
+          ),
+        );
+      }).toList(),
     );
   }
 
@@ -1039,7 +1232,7 @@ class _StudioScreenState extends State<StudioScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _sliderRow('2.5D Movement / Tilt', cfg.parallaxStrength, 0.0, 1.0,
+        _sliderRow('3D Tilt Movement', cfg.parallaxStrength, 0.0, 1.0,
             (v) => _updateConfig(cfg.copyWith(parallaxStrength: v))),
         _sliderRow('3D Normal Relight', cfg.relightingIntensity, 0.0, 1.0,
             (v) => _updateConfig(cfg.copyWith(relightingIntensity: v))),
@@ -1047,7 +1240,7 @@ class _StudioScreenState extends State<StudioScreen> {
             (v) => _updateConfig(cfg.copyWith(atmosphericFogIntensity: v))),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('Enable 3D Subject Cutout Layer'),
+          title: const Text('Enable 3D Subject Depth Layer'),
           value: cfg.enableDepthOcclusion,
           onChanged: (v) =>
               _updateConfig(cfg.copyWith(enableDepthOcclusion: v)),
@@ -1058,34 +1251,20 @@ class _StudioScreenState extends State<StudioScreen> {
           value: cfg.enableTouchRipple,
           onChanged: (v) => _updateConfig(cfg.copyWith(enableTouchRipple: v)),
         ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Ambient Room Light (Lux) Relight'),
-          value: cfg.enableAmbientLuxSync,
-          onChanged: (v) =>
-              _updateConfig(cfg.copyWith(enableAmbientLuxSync: v)),
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Ultra HDR 1750-Nit Gain Map Export'),
-          value: cfg.enableUltraHdrGainMap,
-          onChanged: (v) =>
-              _updateConfig(cfg.copyWith(enableUltraHdrGainMap: v)),
-        ),
         const SizedBox(height: 10),
         FilledButton.icon(
           onPressed: _applyLiveWallpaper,
           icon: const Icon(Icons.wallpaper_rounded),
-          label: const Text('Apply 120Hz 2.5D Live Wallpaper'),
+          label: const Text('Set as 120Hz 3D Live Wallpaper'),
           style: FilledButton.styleFrom(
-            padding: const EdgeInsets.symmetric(vertical: 14),
+            padding: const EdgeInsets.symmetric(vertical: 15),
           ),
         ),
         const SizedBox(height: 10),
         OutlinedButton.icon(
           onPressed: _exportHdrAndLockStar,
           icon: const Icon(Icons.hdr_strong_rounded),
-          label: const Text('Export Ultra HDR + LockStar PNG Cutout'),
+          label: const Text('Export Clean Wallpaper + PNG Cutout'),
           style: OutlinedButton.styleFrom(
             padding: const EdgeInsets.symmetric(vertical: 14),
           ),
@@ -1104,7 +1283,7 @@ class _StudioScreenState extends State<StudioScreen> {
     return Row(
       children: [
         SizedBox(
-          width: 142,
+          width: 144,
           child: Text(label, style: const TextStyle(fontSize: 12.5)),
         ),
         Expanded(

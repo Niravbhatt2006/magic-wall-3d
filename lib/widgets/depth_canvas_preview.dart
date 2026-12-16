@@ -16,6 +16,7 @@ class DepthCanvasPreview extends StatefulWidget {
   final CanvasDragTarget dragTarget;
   final ValueChanged<Offset> onDragDelta;
   final ValueChanged<double>? onPinchScale;
+  final bool fullScreenClean;
 
   const DepthCanvasPreview({
     super.key,
@@ -23,6 +24,7 @@ class DepthCanvasPreview extends StatefulWidget {
     required this.dragTarget,
     required this.onDragDelta,
     this.onPinchScale,
+    this.fullScreenClean = false,
   });
 
   @override
@@ -140,102 +142,54 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
     super.dispose();
   }
 
+  FontWeight _weightFromInt(int w) {
+    if (w <= 150) return FontWeight.w100;
+    if (w <= 250) return FontWeight.w200;
+    if (w <= 350) return FontWeight.w300;
+    if (w <= 450) return FontWeight.w400;
+    if (w <= 550) return FontWeight.w500;
+    if (w <= 650) return FontWeight.w600;
+    if (w <= 750) return FontWeight.w700;
+    if (w <= 850) return FontWeight.w800;
+    return FontWeight.w900;
+  }
+
   TextStyle _resolveFont(double size, Color color,
-      {FontWeight weight = FontWeight.w700}) {
+      {FontWeight? overrideWeight}) {
     final cfg = widget.config;
+    final fw = overrideWeight ?? _weightFromInt(cfg.clockWeight);
+    final ls = cfg.clockScript == ClockScriptMode.gujarati
+        ? 0.0
+        : cfg.clockLetterSpacing;
+
     if (cfg.customFontPath != null && cfg.fontFamily == 'CustomUserFont') {
       return TextStyle(
         fontFamily: 'CustomUserFont',
         fontSize: size,
+        fontWeight: fw,
         color: color,
-        letterSpacing: cfg.clockLetterSpacing,
+        letterSpacing: ls,
         height: 0.90,
       );
     }
 
-    switch (cfg.fontFamily) {
-      case 'Playfair Display':
-        return GoogleFonts.playfairDisplay(
-            fontSize: size,
-            fontWeight: weight,
-            color: color,
-            letterSpacing: cfg.clockLetterSpacing,
-            height: 0.90);
-      case 'Cinzel':
-        return GoogleFonts.cinzel(
-            fontSize: size,
-            fontWeight: weight,
-            color: color,
-            letterSpacing: cfg.clockLetterSpacing,
-            height: 0.92);
-      case 'Outfit':
-        return GoogleFonts.outfit(
-            fontSize: size,
-            fontWeight: FontWeight.w800,
-            color: color,
-            letterSpacing: cfg.clockLetterSpacing,
-            height: 0.88);
-      case 'Anton':
-        return GoogleFonts.anton(
-            fontSize: size,
-            color: color,
-            letterSpacing: cfg.clockLetterSpacing,
-            height: 0.88);
-      case 'Syne':
-        return GoogleFonts.syne(
-            fontSize: size,
-            fontWeight: FontWeight.w800,
-            color: color,
-            letterSpacing: cfg.clockLetterSpacing,
-            height: 0.88);
-      case 'Bebas Neue':
-        return GoogleFonts.bebasNeue(
-            fontSize: size * 1.15,
-            color: color,
-            letterSpacing: cfg.clockLetterSpacing + 1.0,
-            height: 0.86);
-      case 'Oswald':
-        return GoogleFonts.oswald(
-            fontSize: size,
-            fontWeight: FontWeight.w700,
-            color: color,
-            letterSpacing: cfg.clockLetterSpacing,
-            height: 0.88);
-      case 'Bodoni Moda':
-        return GoogleFonts.bodoniModa(
-            fontSize: size,
-            fontWeight: FontWeight.w800,
-            color: color,
-            letterSpacing: cfg.clockLetterSpacing,
-            height: 0.90);
-      case 'Orbitron':
-        return GoogleFonts.orbitron(
-            fontSize: size * 0.82,
-            fontWeight: FontWeight.w700,
-            color: color,
-            letterSpacing: cfg.clockLetterSpacing + 2.0,
-            height: 0.92);
-      case 'Montserrat':
-        return GoogleFonts.montserrat(
-            fontSize: size * 0.92,
-            fontWeight: FontWeight.w800,
-            color: color,
-            letterSpacing: cfg.clockLetterSpacing,
-            height: 0.90);
-      case 'Abril Fatface':
-        return GoogleFonts.abrilFatface(
-            fontSize: size,
-            color: color,
-            letterSpacing: cfg.clockLetterSpacing,
-            height: 0.90);
-      case 'Space Grotesk':
-      default:
-        return GoogleFonts.spaceGrotesk(
-            fontSize: size,
-            fontWeight: weight,
-            color: color,
-            letterSpacing: cfg.clockLetterSpacing,
-            height: 0.90);
+    try {
+      return GoogleFonts.getFont(
+        cfg.fontFamily,
+        fontSize: size,
+        fontWeight: fw,
+        color: color,
+        letterSpacing: ls,
+        height: cfg.clockScript == ClockScriptMode.gujarati ? 1.04 : 0.88,
+      );
+    } catch (_) {
+      return GoogleFonts.fredoka(
+        fontSize: size,
+        fontWeight: fw,
+        color: color,
+        letterSpacing: ls,
+        height: 0.88,
+      );
     }
   }
 
@@ -246,14 +200,22 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
     final fgShift =
         Offset(_tiltX * parallaxPx * 1.30, _tiltY * parallaxPx * 1.30);
 
-    final hourStr = cfg.is24HourFormat
+    var hourStr = cfg.is24HourFormat
         ? DateFormat('HH').format(_now)
         : DateFormat('hh').format(_now);
-    final minStr = DateFormat('mm').format(_now);
+    var minStr = DateFormat('mm').format(_now);
+    var dateStr = DateFormat(cfg.dateFormat).format(_now).toUpperCase();
+    var dayOnlyStr = DateFormat('EEEE').format(_now).toUpperCase();
+    var shortDateStr = DateFormat('d MMM yyyy').format(_now).toUpperCase();
+
+    if (cfg.clockScript == ClockScriptMode.gujarati) {
+      hourStr = GujaratiLocaleHelper.toGujaratiDigits(hourStr);
+      minStr = GujaratiLocaleHelper.toGujaratiDigits(minStr);
+      dateStr = GujaratiLocaleHelper.formatGujaratiDate(_now, cfg.dateFormat);
+      dayOnlyStr = GujaratiLocaleHelper.formatGujaratiDate(_now, 'EEEE');
+      shortDateStr = GujaratiLocaleHelper.formatGujaratiDate(_now, 'MMMM d');
+    }
     final timeStr = '$hourStr:$minStr';
-    final dateStr = DateFormat(cfg.dateFormat).format(_now).toUpperCase();
-    final dayOnlyStr = DateFormat('EEEE').format(_now).toUpperCase();
-    final shortDateStr = DateFormat('d MMM yyyy').format(_now).toUpperCase();
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -283,7 +245,8 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
         );
 
         return ClipRRect(
-          borderRadius: BorderRadius.circular(30),
+          borderRadius:
+              BorderRadius.circular(widget.fullScreenClean ? 0 : 28),
           child: GestureDetector(
             onTapDown: (details) {
               if (!cfg.enableTouchRipple) return;
@@ -311,9 +274,7 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
             child: Stack(
               fit: StackFit.expand,
               children: [
-                // ---------------------------------------------------------
-                // LAYER 1: Aspect-Ratio-Exact 2.5D GPU Shader Background
-                // ---------------------------------------------------------
+                // LAYER 1: 2.5D GPU Shader Background
                 ColorFiltered(
                   colorFilter: ColorFilter.matrix(
                     SplitGradingLuts.matrixFor(cfg.backgroundLut),
@@ -362,9 +323,31 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
                     color: Colors.black.withValues(alpha: cfg.backgroundDimming),
                   ),
 
-                // ---------------------------------------------------------
-                // LAYER 2 & 3: Dynamic Z-Order (Clock Front vs 3D Depth!)
-                // ---------------------------------------------------------
+                // OPTIONAL LAYER 1.5: DepthPix Vertical Backdrop Strip behind clock!
+                if (cfg.clockRibbonEnabled)
+                  Align(
+                    alignment: Alignment.topCenter,
+                    child: Container(
+                      width: w * cfg.clockRibbonWidth,
+                      height: h * 0.62,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            Color(cfg.clockRibbonColor)
+                                .withValues(alpha: cfg.clockRibbonOpacity),
+                            Color(cfg.clockRibbonColor).withValues(
+                                alpha: cfg.clockRibbonOpacity * 0.72),
+                            Color(cfg.clockRibbonColor).withValues(alpha: 0.0),
+                          ],
+                          stops: const [0.0, 0.75, 1.0],
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                        ),
+                      ),
+                    ),
+                  ),
+
+                // LAYER 2 & 3: Z-Order (Clock Front vs 3D Depth)
                 if (cfg.clockInFront) ...[
                   if (subjectLayer != null) subjectLayer,
                   clockLayer,
@@ -373,9 +356,7 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
                   if (subjectLayer != null) subjectLayer,
                 ],
 
-                // ---------------------------------------------------------
-                // LAYER 4: Optional Aesthetic Frame / Border Overlay
-                // ---------------------------------------------------------
+                // LAYER 4: Optional Frame Overlay
                 if (cfg.frameStyle != FrameStylePreset.none)
                   IgnorePointer(
                     child: CustomPaint(
@@ -387,39 +368,39 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
                     ),
                   ),
 
-                // Top status pill
-                Positioned(
-                  top: 10,
-                  left: 16,
-                  right: 16,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Icon(Icons.lock_outline,
-                          size: 13, color: Colors.white70),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: Colors.black54,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          cfg.clockInFront
-                              ? 'Clock: FRONT • Drag ${_dragLabel()}'
-                              : '3D Depth • Drag ${_dragLabel()}',
-                          style: const TextStyle(
-                            fontSize: 9.5,
-                            color: Colors.white70,
-                            fontWeight: FontWeight.w600,
+                if (!widget.fullScreenClean)
+                  Positioned(
+                    top: 10,
+                    left: 14,
+                    right: 14,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Icon(Icons.lock_outline,
+                            size: 13, color: Colors.white70),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: Colors.black54,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            cfg.clockInFront
+                                ? 'Clock: FRONT • Drag ${_dragLabel()}'
+                                : '3D Depth • Drag ${_dragLabel()}',
+                            style: const TextStyle(
+                              fontSize: 9.5,
+                              color: Colors.white70,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
-                      ),
-                      const Icon(Icons.battery_5_bar,
-                          size: 15, color: Colors.white70),
-                    ],
+                        const Icon(Icons.battery_5_bar,
+                            size: 15, color: Colors.white70),
+                      ],
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -449,7 +430,6 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
       return null;
     }
 
-    // Subject follows background transform + its own independent zoom & offset!
     final totalScale = cfg.bgZoom * cfg.subjectScale;
     final totalOffset = Offset(
       w * (cfg.bgOffsetX + cfg.subjectOffsetX) + fgShift.dx,
@@ -515,8 +495,14 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
         ? const SizedBox.shrink()
         : _buildStyledDate(w, dateStr, dayOnlyStr, shortDateStr);
 
-    final clockWidget = Transform.scale(
-      scaleY: cfg.clockStretchY,
+    final effectiveStretch =
+        cfg.clockLayout == ClockLayoutStyle.iphoneLongStretch
+            ? cfg.clockStretchY.clamp(1.25, 2.40)
+            : cfg.clockStretchY;
+
+    final clockWidget = Transform(
+      alignment: Alignment.topCenter,
+      transform: Matrix4.diagonal3Values(1.0, effectiveStretch, 1.0),
       child: _buildStyledClock(w, baseFontSize, hourStr, minStr, timeStr),
     );
 
@@ -525,7 +511,7 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
         if (cfg.datePosition == DatePosition.topHeader &&
             cfg.dateStyle != DateStylePreset.hidden)
           Positioned(
-            top: h * 0.075,
+            top: h * 0.068,
             left: 16,
             right: 16,
             child: Center(child: dateWidget),
@@ -541,11 +527,11 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
               children: [
                 if (cfg.datePosition == DatePosition.aboveClock) ...[
                   dateWidget,
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 2),
                 ],
                 clockWidget,
                 if (cfg.datePosition == DatePosition.belowClock) ...[
-                  const SizedBox(height: 8),
+                  SizedBox(height: 8 * effectiveStretch),
                   dateWidget,
                 ],
               ],
@@ -559,19 +545,37 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
   Widget _buildStyledDate(
       double w, String dateStr, String dayOnlyStr, String shortDateStr) {
     final cfg = widget.config;
-    final size = (w * 0.036 * cfg.dateScale).clamp(9.0, 24.0);
-    final dColor = Color(cfg.dateColor).withValues(alpha: 0.94);
-    final baseStyle = GoogleFonts.spaceGrotesk(
-      fontSize: size,
-      fontWeight: FontWeight.w700,
-      letterSpacing: 2.0,
-      color: dColor,
-      shadows: [
-        Shadow(blurRadius: 8, color: Colors.black.withValues(alpha: 0.55)),
-      ],
-    );
+    final size = (w * 0.042 * cfg.dateScale).clamp(10.0, 28.0);
+    final dColor = Color(cfg.dateColor).withValues(alpha: 0.96);
+
+    final dateFont = cfg.clockScript == ClockScriptMode.gujarati
+        ? GoogleFonts.notoSansGujarati(
+            fontSize: size * 1.05,
+            fontWeight: FontWeight.w800,
+            color: dColor,
+          )
+        : (cfg.dateStyle == DateStylePreset.comicItalic
+            ? GoogleFonts.permanentMarker(
+                fontSize: size * 1.08,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.0,
+                color: dColor,
+              )
+            : GoogleFonts.inter(
+                fontSize: size * 0.90,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.6,
+                color: dColor,
+                shadows: [
+                  Shadow(
+                      blurRadius: 8,
+                      color: Colors.black.withValues(alpha: 0.45)),
+                ],
+              ));
 
     switch (cfg.dateStyle) {
+      case DateStylePreset.comicItalic:
+        return Text(dateStr, style: dateFont);
       case DateStylePreset.frostedPill:
         return ClipRRect(
           borderRadius: BorderRadius.circular(20),
@@ -585,7 +589,7 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
                 border: Border.all(
                     color: dColor.withValues(alpha: 0.45), width: 1.0),
               ),
-              child: Text(dateStr, style: baseStyle),
+              child: Text(dateStr, style: dateFont),
             ),
           ),
         );
@@ -596,7 +600,7 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
             Container(
                 width: 18, height: 1.5, color: dColor.withValues(alpha: 0.7)),
             const SizedBox(width: 8),
-            Text(dateStr, style: baseStyle),
+            Text(dateStr, style: dateFont),
             const SizedBox(width: 8),
             Container(
                 width: 18, height: 1.5, color: dColor.withValues(alpha: 0.7)),
@@ -606,13 +610,11 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(dayOnlyStr,
-                style: baseStyle.copyWith(
-                    fontSize: size * 1.28, letterSpacing: 3.2)),
+            Text(dayOnlyStr, style: dateFont.copyWith(fontSize: size * 1.24)),
             Text(shortDateStr,
-                style: baseStyle.copyWith(
-                    fontSize: size * 0.80,
-                    color: dColor.withValues(alpha: 0.75))),
+                style: dateFont.copyWith(
+                    fontSize: size * 0.82,
+                    color: dColor.withValues(alpha: 0.78))),
           ],
         );
       case DateStylePreset.outlinedTag:
@@ -622,12 +624,12 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
             border: Border.all(color: dColor, width: 1.2),
             borderRadius: BorderRadius.circular(4),
           ),
-          child: Text(dateStr, style: baseStyle),
+          child: Text(dateStr, style: dateFont),
         );
       case DateStylePreset.hidden:
         return const SizedBox.shrink();
       case DateStylePreset.minimalCaps:
-        return Text(dateStr, style: baseStyle);
+        return Text(dateStr, style: dateFont);
     }
   }
 
@@ -636,50 +638,76 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
     final cfg = widget.config;
     final pColor =
         Color(cfg.clockPrimaryColor).withValues(alpha: cfg.clockOpacity);
-    final aColor = Color(cfg.clockAccentColor);
+    final aColor =
+        Color(cfg.clockAccentColor).withValues(alpha: cfg.clockOpacity);
+    final oColor = Color(cfg.clockOutlineColor);
 
-    Widget renderDigits(String text, double sz, {Color? overrideColor}) {
+    Widget renderDigits(String text, double sz,
+        {Color? overrideColor, FontWeight? forceWeight, double? forceStroke}) {
       final col = overrideColor ?? pColor;
+      final isLiquidGlass =
+          cfg.clockLayout == ClockLayoutStyle.iphoneLiquidGlass;
+      final isHollow = cfg.clockLayout == ClockLayoutStyle.hollowOutline;
+      final strokeW = forceStroke ??
+          (cfg.clockLayout == ClockLayoutStyle.neonGlow
+              ? 2.4
+              : (isHollow
+                  ? 2.6
+                  : (isLiquidGlass ? 1.5 : cfg.clockOutlineWidth)));
+
       final shadows = cfg.clockLayout == ClockLayoutStyle.neonGlow
           ? [
               Shadow(blurRadius: 18, color: aColor.withValues(alpha: 0.95)),
               Shadow(blurRadius: 34, color: col.withValues(alpha: 0.75)),
             ]
-          : (cfg.clockShadowStrength > 0
+          : isLiquidGlass
               ? [
                   Shadow(
-                    blurRadius: 22 * cfg.clockShadowStrength,
-                    offset: const Offset(0, 5),
-                    color: Colors.black
-                        .withValues(alpha: 0.58 * cfg.clockShadowStrength),
-                  )
+                      blurRadius: 20,
+                      color: Colors.white.withValues(alpha: 0.35)),
+                  Shadow(
+                      blurRadius: 16,
+                      offset: const Offset(0, 4),
+                      color: Colors.black.withValues(alpha: 0.32)),
                 ]
-              : null);
-
-      final isHollow = cfg.clockLayout == ClockLayoutStyle.hollowOutline;
-      final strokeW = cfg.clockLayout == ClockLayoutStyle.neonGlow
-          ? 2.4
-          : (isHollow ? 2.6 : cfg.clockOutlineWidth);
+              : (cfg.clockShadowStrength > 0
+                  ? [
+                      Shadow(
+                        blurRadius: 16 * cfg.clockShadowStrength,
+                        offset: const Offset(0, 4),
+                        color: Colors.black
+                            .withValues(alpha: 0.45 * cfg.clockShadowStrength),
+                      )
+                    ]
+                  : null);
 
       Widget fillText = Text(
         text,
         style: _resolveFont(
           sz,
-          isHollow ? Colors.transparent : col,
-          weight: cfg.clockLayout == ClockLayoutStyle.swissMinimal
-              ? FontWeight.w300
-              : FontWeight.w800,
+          isHollow
+              ? Colors.transparent
+              : (isLiquidGlass ? col.withValues(alpha: 0.42) : col),
+          overrideWeight: forceWeight,
         ).copyWith(shadows: shadows),
       );
 
-      if (cfg.clockLayout == ClockLayoutStyle.gradientLuxury) {
+      if (cfg.clockLayout == ClockLayoutStyle.gradientLuxury || isLiquidGlass) {
         fillText = ShaderMask(
           shaderCallback: (bounds) => LinearGradient(
-            colors: [col, aColor],
+            colors: isLiquidGlass
+                ? [
+                    Colors.white.withValues(alpha: 0.85),
+                    col.withValues(alpha: 0.35),
+                    aColor.withValues(alpha: 0.60),
+                  ]
+                : [col, aColor],
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
           ).createShader(bounds),
-          child: Text(text, style: _resolveFont(sz, Colors.white)),
+          child: Text(text,
+              style: _resolveFont(sz, Colors.white, overrideWeight: forceWeight)
+                  .copyWith(shadows: shadows)),
         );
       }
 
@@ -689,11 +717,16 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
           if (strokeW > 0.1)
             Text(
               text,
-              style: _resolveFont(sz, col).copyWith(
+              style: _resolveFont(sz, col, overrideWeight: forceWeight)
+                  .copyWith(
                 foreground: Paint()
                   ..style = PaintingStyle.stroke
-                  ..strokeWidth = strokeW * 2.0
-                  ..color = isHollow ? col : aColor.withValues(alpha: 0.9),
+                  ..strokeJoin = StrokeJoin.round
+                  ..strokeCap = StrokeCap.round
+                  ..strokeWidth = strokeW * 2.4
+                  ..color = isLiquidGlass
+                      ? Colors.white.withValues(alpha: 0.72)
+                      : (isHollow ? col : oColor),
               ),
             ),
           if (!isHollow) fillText,
@@ -702,6 +735,34 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
     }
 
     switch (cfg.clockLayout) {
+      case ClockLayoutStyle.depthpixBubbleStacked:
+        final sw = cfg.clockOutlineWidth > 0 ? cfg.clockOutlineWidth : 4.2;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            renderDigits(hourStr, fontSize * 1.18,
+                overrideColor: pColor, forceStroke: sw),
+            Transform.translate(
+              offset: Offset(0, -fontSize * 0.14),
+              child: renderDigits(minStr, fontSize * 1.18,
+                  overrideColor: aColor, forceStroke: sw),
+            ),
+          ],
+        );
+
+      case ClockLayoutStyle.iphoneLongStretch:
+        return renderDigits(timeStr, fontSize * 1.06);
+
+      case ClockLayoutStyle.iphoneBigBold:
+        return renderDigits(timeStr, fontSize * 1.22,
+            forceWeight: FontWeight.w800);
+
+      case ClockLayoutStyle.iphoneSmallCompact:
+        return renderDigits(timeStr, fontSize * 0.70);
+
+      case ClockLayoutStyle.iphoneLiquidGlass:
+        return renderDigits(timeStr, fontSize * 1.10);
+
       case ClockLayoutStyle.stackedGiant:
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -710,7 +771,7 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
             Transform.translate(
               offset: Offset(0, -fontSize * 0.12),
               child: renderDigits(minStr, fontSize * 1.12,
-                  overrideColor: aColor.withValues(alpha: cfg.clockOpacity)),
+                  overrideColor: aColor),
             ),
           ],
         );
@@ -726,7 +787,7 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
             Transform.translate(
               offset: Offset(w * 0.12, -fontSize * 0.18),
               child: renderDigits(minStr, fontSize * 1.05,
-                  overrideColor: aColor.withValues(alpha: cfg.clockOpacity)),
+                  overrideColor: aColor),
             ),
           ],
         );
@@ -738,8 +799,7 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               renderDigits(hourStr, fontSize * 0.92),
-              renderDigits(minStr, fontSize * 0.92,
-                  overrideColor: aColor.withValues(alpha: cfg.clockOpacity)),
+              renderDigits(minStr, fontSize * 0.92, overrideColor: aColor),
             ],
           ),
         );
@@ -759,7 +819,7 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
                     margin: const EdgeInsets.symmetric(vertical: 4),
                     color: aColor),
                 ...minStr.split('').map((c) => renderDigits(c, fontSize * 0.72,
-                    overrideColor: aColor.withValues(alpha: cfg.clockOpacity))),
+                    overrideColor: aColor)),
               ],
             ),
           ),
@@ -788,7 +848,7 @@ class _DepthCanvasPreviewState extends State<DepthCanvasPreview>
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            renderDigits(timeStr, fontSize * 0.92),
+            renderDigits(timeStr, fontSize * 0.92, forceWeight: FontWeight.w300),
             Container(
               width: w * 0.28,
               height: 2.0,
@@ -908,16 +968,12 @@ class _FrameOverlayPainter extends CustomPainter {
           ..color = color.withValues(alpha: 0.85);
         const pad = 18.0;
         const len = 24.0;
-        // Top-left
         canvas.drawLine(const Offset(pad, pad), const Offset(pad + len, pad), p);
         canvas.drawLine(const Offset(pad, pad), const Offset(pad, pad + len), p);
-        // Top-right
         canvas.drawLine(Offset(w - pad, pad), Offset(w - pad - len, pad), p);
         canvas.drawLine(Offset(w - pad, pad), Offset(w - pad, pad + len), p);
-        // Bottom-left
         canvas.drawLine(Offset(pad, h - pad), Offset(pad + len, h - pad), p);
         canvas.drawLine(Offset(pad, h - pad), Offset(pad, h - pad - len), p);
-        // Bottom-right
         canvas.drawLine(
             Offset(w - pad, h - pad), Offset(w - pad - len, h - pad), p);
         canvas.drawLine(

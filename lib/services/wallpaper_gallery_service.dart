@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 import 'native_depth_bridge.dart';
@@ -10,6 +11,7 @@ class BuiltInWallpaperItem {
   final String title;
   final String category;
   final bool isOfflineProcedural;
+  final String? bundledAssetPath;
   final String? imageUrl;
   final List<Color> previewColors;
 
@@ -18,6 +20,7 @@ class BuiltInWallpaperItem {
     required this.title,
     required this.category,
     this.isOfflineProcedural = false,
+    this.bundledAssetPath,
     this.imageUrl,
     required this.previewColors,
   });
@@ -26,6 +29,7 @@ class BuiltInWallpaperItem {
 class WallpaperGalleryService {
   static const List<String> categories = [
     'All',
+    'Featured 3D',
     'Offline 3D Studio',
     'Nature',
     'Cars & Bikes',
@@ -35,7 +39,16 @@ class WallpaperGalleryService {
   ];
 
   static const List<BuiltInWallpaperItem> catalog = [
-    // 8 Instant 100%-Offline Procedural 3D Wallpapers (work anywhere, zero internet)
+    // #1 Featured: Your Clean Text-Free 3D Hoodie Panda Wallpaper (Bundled Offline!)
+    BuiltInWallpaperItem(
+      id: 'bundled_panda_hoodie',
+      title: 'Hoodie Panda 3D (Clean)',
+      category: 'Featured 3D',
+      bundledAssetPath: 'assets/wallpapers/panda_hoodie_clean.jpg',
+      previewColors: [Color(0xFFF6B93B), Color(0xFFFFD369), Color(0xFF3E3E42)],
+    ),
+
+    // 8 Instant 100%-Offline Procedural 3D Wallpapers
     BuiltInWallpaperItem(
       id: 'proc_aurora_peak',
       title: 'Aurora Alpine Peak',
@@ -93,7 +106,7 @@ class WallpaperGalleryService {
       previewColors: [Color(0xFF19132E), Color(0xFFFF8FAB), Color(0xFFFFCCD5)],
     ),
 
-    // 16 Curated High-Resolution Online Photography Wallpapers (cached locally on tap)
+    // Curated High-Res Online Wallpapers
     BuiltInWallpaperItem(
       id: 'web_mountain_snow',
       title: 'Alpine Dawn Ridge',
@@ -119,14 +132,6 @@ class WallpaperGalleryService {
       previewColors: [Color(0xFF0D261C), Color(0xFF2E5945)],
     ),
     BuiltInWallpaperItem(
-      id: 'web_ocean_cliff',
-      title: 'Dramatic Sea Stack',
-      category: 'Nature',
-      imageUrl:
-          'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1080&q=85',
-      previewColors: [Color(0xFF14425B), Color(0xFFE6A57E)],
-    ),
-    BuiltInWallpaperItem(
       id: 'web_supercar_dark',
       title: 'Stealth Supercar',
       category: 'Cars & Bikes',
@@ -143,28 +148,12 @@ class WallpaperGalleryService {
       previewColors: [Color(0xFF1A1C22), Color(0xFFFF6D00)],
     ),
     BuiltInWallpaperItem(
-      id: 'web_porsche_studio',
-      title: 'Track GT Silhouette',
-      category: 'Cars & Bikes',
-      imageUrl:
-          'https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=1080&q=85',
-      previewColors: [Color(0xFF1D222B), Color(0xFF607D8B)],
-    ),
-    BuiltInWallpaperItem(
       id: 'web_tower_sky',
       title: 'Skyscraper Glass Spire',
       category: 'Architecture',
       imageUrl:
           'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=1080&q=85',
       previewColors: [Color(0xFF102A43), Color(0xFF486581)],
-    ),
-    BuiltInWallpaperItem(
-      id: 'web_bridge_fog',
-      title: 'Golden Suspension Tower',
-      category: 'Architecture',
-      imageUrl:
-          'https://images.unsplash.com/photo-1501594907352-04cda38ebc29?auto=format&fit=crop&w=1080&q=85',
-      previewColors: [Color(0xFF3E1F1B), Color(0xFFD96B43)],
     ),
     BuiltInWallpaperItem(
       id: 'web_tokyo_neon',
@@ -175,22 +164,6 @@ class WallpaperGalleryService {
       previewColors: [Color(0xFF1A0933), Color(0xFFFF2E93)],
     ),
     BuiltInWallpaperItem(
-      id: 'web_nebula_space',
-      title: 'Deep Cosmos Nebula',
-      category: 'Space & Neon',
-      imageUrl:
-          'https://images.unsplash.com/photo-1462331940025-496dfbfc7564?auto=format&fit=crop&w=1080&q=85',
-      previewColors: [Color(0xFF0A061C), Color(0xFF7B2CBF)],
-    ),
-    BuiltInWallpaperItem(
-      id: 'web_astronaut_glow',
-      title: 'Lunar Orbit Explorer',
-      category: 'Space & Neon',
-      imageUrl:
-          'https://images.unsplash.com/photo-1446776811953-b23d57bd21aa?auto=format&fit=crop&w=1080&q=85',
-      previewColors: [Color(0xFF050A14), Color(0xFF1E88E5)],
-    ),
-    BuiltInWallpaperItem(
       id: 'web_minimal_dune',
       title: 'Sculpted Sand Curve',
       category: 'Minimal',
@@ -198,17 +171,8 @@ class WallpaperGalleryService {
           'https://images.unsplash.com/photo-1509316975850-ff9c5deb0cd9?auto=format&fit=crop&w=1080&q=85',
       previewColors: [Color(0xFF3D291E), Color(0xFFD4A373)],
     ),
-    BuiltInWallpaperItem(
-      id: 'web_minimal_abstract',
-      title: 'Fluid 3D Ribbon',
-      category: 'Minimal',
-      imageUrl:
-          'https://images.unsplash.com/photo-1557672172-298e090bd0f1?auto=format&fit=crop&w=1080&q=85',
-      previewColors: [Color(0xFF2D142C), Color(0xFFEE4540)],
-    ),
   ];
 
-  /// Downloads or generates the selected built-in wallpaper and returns a local file path.
   static Future<String> resolveWallpaperFile(BuiltInWallpaperItem item) async {
     final cacheDir = await NativeDepthBridge.getAppCacheDir();
     final dir = Directory('$cacheDir/gallery_wallpapers');
@@ -216,6 +180,12 @@ class WallpaperGalleryService {
 
     final targetFile = File('${dir.path}/${item.id}.jpg');
     if (targetFile.existsSync() && targetFile.lengthSync() > 10240) {
+      return targetFile.path;
+    }
+
+    if (item.bundledAssetPath != null) {
+      final data = await rootBundle.load(item.bundledAssetPath!);
+      await targetFile.writeAsBytes(data.buffer.asUint8List());
       return targetFile.path;
     }
 
@@ -237,7 +207,6 @@ class WallpaperGalleryService {
     throw Exception('Wallpaper source missing');
   }
 
-  /// Generates crisp 900x1950 high-contrast 3D studio art completely offline!
   static Future<String> _generateProceduralWallpaper(
       BuiltInWallpaperItem item, String outPath) async {
     const w = 900;
@@ -246,21 +215,17 @@ class WallpaperGalleryService {
     final c0 = item.previewColors[0];
     final c1 = item.previewColors.length > 1 ? item.previewColors[1] : c0;
     final c2 = item.previewColors.length > 2 ? item.previewColors[2] : c1;
-
     final seed = item.id.hashCode.abs() % 97;
 
     for (int y = 0; y < h; y++) {
       final ny = y / h;
       for (int x = 0; x < w; x++) {
         final nx = x / w;
-
-        // Smooth atmospheric gradient sky
         final tSky = (ny * 1.15).clamp(0.0, 1.0);
         double r = _lerp(c0.r * 255, c2.r * 255, tSky * 0.55);
         double g = _lerp(c0.g * 255, c2.g * 255, tSky * 0.55);
         double b = _lerp(c0.b * 255, c2.b * 255, tSky * 0.55);
 
-        // Glowing celestial / studio light halo behind the subject
         final dx = nx - 0.5;
         final dy = ny - 0.44;
         final dist = math.sqrt(dx * dx + dy * dy * 2.2);
@@ -269,10 +234,8 @@ class WallpaperGalleryService {
         g += c1.g * 255 * halo * 0.85;
         b += c1.b * 255 * halo * 0.85;
 
-        // Crisp sculptural 3D foreground silhouette (great for ML Kit depth!)
         bool isHero = false;
         double shade = 0.0;
-
         if (item.id == 'proc_solar_eclipse' || item.id == 'proc_sakura_moon') {
           final orbDist = math.sqrt(dx * dx + (ny - 0.54) * (ny - 0.54) * 3.8);
           if (orbDist < 0.27) {
@@ -286,7 +249,6 @@ class WallpaperGalleryService {
             shade = 0.35 + (1.0 - (nx - 0.26) / 0.48) * 0.65;
           }
         } else {
-          // Layered sculpted mountain peak / crystal monolith
           final peakHeight = 0.36 +
               (nx - 0.5).abs() * 0.72 +
               math.sin(nx * 14.0 + seed) * 0.035;

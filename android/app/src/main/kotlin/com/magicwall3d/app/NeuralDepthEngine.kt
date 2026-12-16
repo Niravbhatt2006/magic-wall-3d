@@ -4,16 +4,15 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Color
-import android.graphics.Matrix
+import android.graphics.*
 import androidx.exifinterface.media.ExifInterface
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.label.ImageLabeling
 import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
 import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
 import java.io.FileOutputStream
@@ -35,7 +34,8 @@ data class NeuralDepthOutput(
     val right: Double,
     val bottom: Double,
     val labels: List<String>,
-    val hasSubject: Boolean
+    val hasSubject: Boolean,
+    val removedTextBlocks: Int
 )
 
 class NeuralDepthEngine(private val context: Context) {
@@ -56,10 +56,10 @@ class NeuralDepthEngine(private val context: Context) {
         )
     }
 
-    /**
-     * Decodes image safely, applies EXIF rotation/flip so portrait photos are NEVER sideways,
-     * and caps max dimension to 2160px for crisp QHD+ rendering without OOM.
-     */
+    private val textRecognizer by lazy {
+        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    }
+
     private fun decodeUprightBitmap(imagePath: String): Bitmap {
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(imagePath, opts)
@@ -68,13 +68,13 @@ class NeuralDepthEngine(private val context: Context) {
         while (maxSide / sampleSize > 2800) {
             sampleSize *= 2
         }
-
-        val decodeOpts = BitmapFactory.Options().apply {
-            inSampleSize = sampleSize
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        val raw = BitmapFactory.decodeFile(imagePath, decodeOpts)
-            ?: throw IllegalArgumentException("Failed to decode image at $imagePath")
+        val raw = BitmapFactory.decodeFile(
+            imagePath,
+            BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+        ) ?: throw IllegalArgumentException("Failed to decode image at $imagePath")
 
         val matrix = Matrix()
         try {
@@ -85,48 +85,155 @@ class NeuralDepthEngine(private val context: Context) {
                 ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
                 ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
                 ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
-                ExifInterface.ORIENTATION_TRANSPOSE -> {
-                    matrix.postRotate(90f)
-                    matrix.postScale(-1f, 1f)
-                }
-                ExifInterface.ORIENTATION_TRANSVERSE -> {
-                    matrix.postRotate(270f)
-                    matrix.postScale(-1f, 1f)
-                }
+                ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.postRotate(90f); matrix.postScale(-1f, 1f) }
+                ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.postRotate(270f); matrix.postScale(-1f, 1f) }
             }
-        } catch (_: Exception) {
-        }
+        } catch (_: Exception) {}
 
         val rotated = if (!matrix.isIdentity) {
             val r = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
             if (r != raw) raw.recycle()
             r
-        } else {
-            raw
-        }
+        } else raw
 
-        // Cap long edge to 2160px for super-fast, crisp S23 Ultra QHD+ display
         val longEdge = max(rotated.width, rotated.height)
         return if (longEdge > 2160) {
             val ratio = 2160f / longEdge.toFloat()
-            val nw = (rotated.width * ratio).toInt().coerceAtLeast(1)
-            val nh = (rotated.height * ratio).toInt().coerceAtLeast(1)
-            val scaled = Bitmap.createScaledBitmap(rotated, nw, nh, true)
+            val scaled = Bitmap.createScaledBitmap(
+                rotated,
+                (rotated.width * ratio).toInt().coerceAtLeast(1),
+                (rotated.height * ratio).toInt().coerceAtLeast(1),
+                true
+            )
             if (scaled != rotated) rotated.recycle()
             scaled
-        } else {
-            rotated
-        }
+        } else rotated
     }
 
-    suspend fun processImage(imagePath: String): NeuralDepthOutput {
-        // 1. Decode EXIF-normalized upright bitmap FIRST so bg, cutout, and depth map match 1:1!
-        val uprightBitmap = decodeUprightBitmap(imagePath)
-        val w = uprightBitmap.width
-        val h = uprightBitmap.height
+    /**
+     * Erases detected background text/clocks/dates using surrounding left-right horizontal
+     * ambient gradient interpolation so solid & gradient wallpaper skies stay completely smooth!
+     */
+    private suspend fun eraseBackgroundTextBlocks(
+        source: Bitmap,
+        subjectMask: FloatBuffer?,
+        cleanTopBackdrop: Boolean
+    ): Pair<Bitmap, Int> {
+        val w = source.width
+        val h = source.height
+        val mutable = source.copy(Bitmap.Config.ARGB_8888, true)
+        val inputImage = InputImage.fromBitmap(mutable, 0)
+
+        val blocks = try {
+            suspendCancellableCoroutine<List<Rect>> { cont ->
+                textRecognizer.process(inputImage)
+                    .addOnSuccessListener { visionText ->
+                        cont.resume(visionText.textBlocks.mapNotNull { it.boundingBox })
+                    }
+                    .addOnFailureListener { cont.resume(emptyList()) }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        val pixels = IntArray(w * h)
+        mutable.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        val maskArr = FloatArray(w * h)
+        if (subjectMask != null) {
+            subjectMask.rewind()
+            for (i in maskArr.indices) {
+                if (subjectMask.hasRemaining()) maskArr[i] = subjectMask.get()
+            }
+            subjectMask.rewind()
+        }
+
+        // Helper: smoothly fill non-subject pixels inside a rect using left/right border colors
+        fun smoothFillRegion(rect: Rect) {
+            val pad = (w * 0.025f).toInt().coerceAtLeast(10)
+            val l = (rect.left - pad).coerceIn(0, w - 1)
+            val r = (rect.right + pad).coerceIn(0, w - 1)
+            val t = (rect.top - pad).coerceIn(0, h - 1)
+            val b = (rect.bottom + pad).coerceIn(0, h - 1)
+
+            for (y in t..b) {
+                val leftSampleX = (l - 12).coerceIn(0, w - 1)
+                val rightSampleX = (r + 12).coerceIn(0, w - 1)
+                val cL = pixels[y * w + leftSampleX]
+                val cR = pixels[y * w + rightSampleX]
+                val span = max(r - l, 1).toFloat()
+
+                for (x in l..r) {
+                    val idx = y * w + x
+                    // Strictly preserve segmented foreground subject!
+                    if (maskArr[idx] > 0.48f) continue
+
+                    val frac = (x - l) / span
+                    val rr = (Color.red(cL) * (1f - frac) + Color.red(cR) * frac).toInt().coerceIn(0, 255)
+                    val gg = (Color.green(cL) * (1f - frac) + Color.green(cR) * frac).toInt().coerceIn(0, 255)
+                    val bb = (Color.blue(cL) * (1f - frac) + Color.blue(cR) * frac).toInt().coerceIn(0, 255)
+                    pixels[idx] = Color.argb(255, rr, gg, bb)
+                }
+            }
+        }
+
+        var removedCount = 0
+        for (box in blocks) {
+            // Erase any text block in the upper 62% OR small edge/UI chrome
+            val isUpperOrEdge = box.top < (h * 0.62f) || box.bottom > (h * 0.92f)
+            if (isUpperOrEdge) {
+                smoothFillRegion(box)
+                removedCount++
+            }
+        }
+
+        // Optional "Deep Clean Top": sweeps the top 48% background band (preserving the subject!)
+        // to erase huge stylized bubble clocks, ribbons, & top-bar icons cleanly!
+        if (cleanTopBackdrop) {
+            val topSweep = Rect((w * 0.04f).toInt(), 0, (w * 0.96f).toInt(), (h * 0.48f).toInt())
+            smoothFillRegion(topSweep)
+            // Also wipe bottom gesture pill bar
+            val bottomBar = Rect((w * 0.20f).toInt(), (h * 0.96f).toInt(), (w * 0.80f).toInt(), h - 1)
+            smoothFillRegion(bottomBar)
+        }
+
+        mutable.setPixels(pixels, 0, w, 0, 0, w, h)
+        return Pair(mutable, removedCount)
+    }
+
+    suspend fun processImage(
+        imagePath: String,
+        removeBackgroundText: Boolean = false,
+        cleanTopBackdrop: Boolean = false
+    ): NeuralDepthOutput {
+        val rawUpright = decodeUprightBitmap(imagePath)
+        val w = rawUpright.width
+        val h = rawUpright.height
+
+        // 1. Run ML Kit Subject Segmentation FIRST so we know exactly where the hero subject is
+        val segInput = InputImage.fromBitmap(rawUpright, 0)
+        val segResult = suspendCancellableCoroutine { cont ->
+            segmenter.process(segInput)
+                .addOnSuccessListener { cont.resume(it) }
+                .addOnFailureListener { cont.resumeWithException(it) }
+        }
+
+        // 2. Optionally remove background fonts/clocks/UI while protecting the segmented subject!
+        var removedCount = 0
+        val uprightBitmap = if (removeBackgroundText || cleanTopBackdrop) {
+            val (cleaned, count) = eraseBackgroundTextBlocks(
+                rawUpright,
+                segResult.foregroundConfidenceMask,
+                cleanTopBackdrop
+            )
+            removedCount = count
+            rawUpright.recycle()
+            cleaned
+        } else {
+            rawUpright
+        }
 
         val outDir = File(context.filesDir, "magic_wall_cache").apply { mkdirs() }
-        // Clean older cached files to keep app storage tiny
         outDir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(18)?.forEach { it.delete() }
 
         val ts = System.currentTimeMillis()
@@ -135,18 +242,10 @@ class NeuralDepthEngine(private val context: Context) {
             uprightBitmap.compress(Bitmap.CompressFormat.JPEG, 95, fos)
         }
 
-        // 2. Run ML Kit directly on the upright bitmap (rotationDegrees = 0!)
-        val inputImage = InputImage.fromBitmap(uprightBitmap, 0)
-
-        val segResult = suspendCancellableCoroutine { cont ->
-            segmenter.process(inputImage)
-                .addOnSuccessListener { cont.resume(it) }
-                .addOnFailureListener { cont.resumeWithException(it) }
-        }
-
+        // 3. Semantic Image Labeling
         val labels = try {
             suspendCancellableCoroutine<List<String>> { cont ->
-                labeler.process(inputImage)
+                labeler.process(InputImage.fromBitmap(uprightBitmap, 0))
                     .addOnSuccessListener { list ->
                         cont.resume(list.sortedByDescending { it.confidence }.take(6).map { it.text })
                     }
@@ -156,6 +255,7 @@ class NeuralDepthEngine(private val context: Context) {
             emptyList()
         }
 
+        // 4. Build Crisp Subject Cutout PNG & Continuous Depth Map
         val mask = segResult.foregroundConfidenceMask
         var minX = w
         var minY = h
@@ -240,7 +340,8 @@ class NeuralDepthEngine(private val context: Context) {
             right = if (hasSubject) maxX.toDouble() / w else 0.8,
             bottom = if (hasSubject) maxY.toDouble() / h else 1.0,
             labels = labels,
-            hasSubject = hasSubject
+            hasSubject = hasSubject,
+            removedTextBlocks = removedCount
         )
     }
 

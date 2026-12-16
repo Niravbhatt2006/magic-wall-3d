@@ -66,13 +66,15 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                 when (call.method) {
                     "analyzeAndBuildDepthMap" -> {
                         val imagePath = call.argument<String>("imagePath")
+                        val removeText = call.argument<Boolean>("removeBackgroundText") ?: false
+                        val cleanTop = call.argument<Boolean>("cleanTopBackdrop") ?: false
                         if (imagePath.isNullOrEmpty()) {
                             result.error("INVALID_ARG", "imagePath is required", null)
                             return@setMethodCallHandler
                         }
                         ioScope.launch {
                             try {
-                                val out = depthEngine.processImage(imagePath)
+                                val out = depthEngine.processImage(imagePath, removeText, cleanTop)
                                 withContext(Dispatchers.Main) {
                                     result.success(
                                         mapOf(
@@ -89,7 +91,8 @@ class MainActivity : FlutterActivity(), SensorEventListener {
                                                 "bottom" to out.bottom
                                             ),
                                             "labels" to out.labels,
-                                            "hasSubject" to out.hasSubject
+                                            "hasSubject" to out.hasSubject,
+                                            "removedTextBlocks" to out.removedTextBlocks
                                         )
                                     )
                                 }

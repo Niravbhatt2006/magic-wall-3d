@@ -1,4 +1,4 @@
-name: Build Magic Wall 3D v3.0 APK & Play Store AAB
+name: Build Magic Wall 3D v4.0 (DepthPix Edition) APK & AAB
 
 on:
   push:
@@ -24,6 +24,9 @@ jobs:
           channel: 'stable'
           cache: true
 
+      - name: Bundle Comic, iPhone-Style & Gujarati TTF Fonts into Android Assets
+        run: python3 scripts/fetch_ofl_fonts.py android/app/src/main/assets/fonts
+
       - name: Generate Android Gradle Wrapper & Scaffolding
         run: |
           flutter create . --org com.magicwall3d --platforms=android
@@ -39,11 +42,11 @@ jobs:
       - name: Upload S23 Ultra Test APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MagicWall3D-v3.0-S23Ultra-APK
+          name: MagicWall3D-v4.0-S23Ultra-APK
           path: build/app/outputs/flutter-apk/app-release.apk
 
       - name: Upload Google Play Store AAB Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MagicWall3D-v3.0-PlayStore-AAB
+          name: MagicWall3D-v4.0-PlayStore-AAB
           path: build/app/outputs/bundle/release/app-release.aab

@@ -27,6 +27,31 @@ class MagicWall3DService : WallpaperService() {
         const val PREFS_NAME = "magic_wall_3d_prefs"
         const val KEY_CONFIG_JSON = "active_config_json"
 
+        private val GUJ_DIGITS = charArrayOf('૦', '૧', '૨', '૩', '૪', '૫', '૬', '૭', '૮', '૯')
+        private val GUJ_WEEKDAYS = arrayOf("", "રવિવાર", "સોમવાર", "મંગળવાર", "બુધવાર", "ગુરુવાર", "શુક્રવાર", "શનિવાર")
+        private val GUJ_MONTHS = arrayOf("જાન્યુઆરી", "ફેબ્રુઆરી", "માર્ચ", "એપ્રિલ", "મે", "જૂન", "જુલાઈ", "ઓગસ્ટ", "સપ્ટેમ્બર", "ઓક્ટોબર", "નવેમ્બર", "ડિસેમ્બર")
+
+        fun toGujaratiDigits(src: String): String {
+            val sb = StringBuilder(src.length)
+            for (ch in src) {
+                if (ch in '0'..'9') sb.append(GUJ_DIGITS[ch - '0']) else sb.append(ch)
+            }
+            return sb.toString()
+        }
+
+        fun formatGujaratiDate(cal: Calendar, fmt: String): String {
+            val w = GUJ_WEEKDAYS[cal.get(Calendar.DAY_OF_WEEK).coerceIn(1, 7)]
+            val m = GUJ_MONTHS[cal.get(Calendar.MONTH).coerceIn(0, 11)]
+            val d = toGujaratiDigits(cal.get(Calendar.DAY_OF_MONTH).toString())
+            val y = toGujaratiDigits(cal.get(Calendar.YEAR).toString())
+            return when (fmt) {
+                "EEEE" -> w
+                "MMMM d" -> "$d $m"
+                "dd . MM . yyyy" -> "${toGujaratiDigits(cal.get(Calendar.DAY_OF_MONTH).toString().padStart(2, '0'))} . ${toGujaratiDigits((cal.get(Calendar.MONTH) + 1).toString().padStart(2, '0'))} . $y"
+                else -> "$w, $d $m"
+            }
+        }
+
         private const val AGSL_DEPTH_25D = """
             uniform shader uColorTex;
             uniform shader uDepthTex;
@@ -155,6 +180,8 @@ class MagicWall3DService : WallpaperService() {
         private var depthBitmap: Bitmap? = null
         private var fgBitmap: Bitmap? = null
         private var activeTypeface: Typeface = Typeface.DEFAULT_BOLD
+        private var gujaratiDateTypeface: Typeface = Typeface.DEFAULT_BOLD
+        private var comicDateTypeface: Typeface = Typeface.DEFAULT_BOLD
 
         private var agslShader: RuntimeShader? = null
         private var bgBitmapShader: BitmapShader? = null
@@ -202,6 +229,8 @@ class MagicWall3DService : WallpaperService() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 try { agslShader = RuntimeShader(AGSL_DEPTH_25D) } catch (_: Exception) { agslShader = null }
             }
+            gujaratiDateTypeface = loadAssetFont("Noto_Sans_Gujarati.ttf") ?: Typeface.DEFAULT_BOLD
+            comicDateTypeface = loadAssetFont("Permanent_Marker.ttf") ?: Typeface.create("sans-serif-black", Typeface.BOLD_ITALIC)
             reloadConfig()
         }
 
@@ -295,6 +324,14 @@ class MagicWall3DService : WallpaperService() {
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
+        private fun loadAssetFont(filename: String): Typeface? {
+            return try {
+                Typeface.createFromAsset(applicationContext.assets, "fonts/$filename")
+            } catch (_: Exception) {
+                null
+            }
+        }
+
         private fun reloadConfig() {
             val raw = prefs.getString(KEY_CONFIG_JSON, null) ?: return
             try {
@@ -326,15 +363,25 @@ class MagicWall3DService : WallpaperService() {
                 }
 
                 val customFont = json.optString("customFontPath", "")
-                activeTypeface = if (customFont.isNotEmpty() && File(customFont).exists()) {
+                val fontFam = json.optString("fontFamily", "Inter")
+                val weight = json.optInt("clockWeight", 700).coerceIn(100, 900)
+
+                val baseTf = if (customFont.isNotEmpty() && File(customFont).exists()) {
                     Typeface.createFromFile(customFont)
                 } else {
-                    when (json.optString("fontFamily")) {
-                        "Playfair Display", "Cinzel", "Bodoni Moda", "Abril Fatface" -> Typeface.SERIF
+                    val assetKey = fontFam.replace(" ", "_") + ".ttf"
+                    loadAssetFont(assetKey) ?: when (fontFam) {
+                        "Playfair Display", "Cinzel", "Bodoni Moda", "Abril Fatface", "Newsreader", "Rasa", "Noto Serif Gujarati" -> Typeface.SERIF
                         "Anton", "Bebas Neue", "Oswald", "Syne" -> Typeface.create("sans-serif-condensed", Typeface.BOLD)
                         "Orbitron" -> Typeface.MONOSPACE
                         else -> Typeface.create("sans-serif-medium", Typeface.BOLD)
                     }
+                }
+
+                activeTypeface = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    Typeface.create(baseTf, weight, false)
+                } else {
+                    baseTf
                 }
             } catch (_: Exception) {
             }
@@ -387,7 +434,6 @@ class MagicWall3DService : WallpaperService() {
                 val useLux = cfg.optBoolean("enableAmbientLuxSync", true)
                 val accentColorInt = cfg.optInt("clockAccentColor", Color.WHITE)
 
-                // LAYER 1: Background (AGSL 2.5D GPU Shader on Android 13+)
                 val shader = agslShader
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null && depthBitmap != null) {
                     prepareShaderTextures(w, h, bgZoom, bgOffX, bgOffY)
@@ -413,10 +459,30 @@ class MagicWall3DService : WallpaperService() {
                     drawCenterCrop(canvas, bg, w, h, bgZoom * 1.04f, w * bgOffX - tiltX * maxShift, h * bgOffY - tiltY * maxShift, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
                 }
 
-                val dimming = cfg.optDouble("backgroundDimming", 0.08).toFloat()
+                val dimming = cfg.optDouble("backgroundDimming", 0.0).toFloat()
                 if (dimming > 0f) canvas.drawColor(Color.argb((dimming * 255).toInt(), 0, 0, 0))
 
-                // LAYER 2 & 3: Respect User's Clock Front vs 3D Depth Order!
+                // Optional DepthPix Vertical Center Backdrop Ribbon behind clock
+                if (cfg.optBoolean("clockRibbonEnabled", false)) {
+                    val ribCol = cfg.optInt("clockRibbonColor", Color.parseColor("#8C7A2B"))
+                    val ribOp = cfg.optDouble("clockRibbonOpacity", 0.26).toFloat().coerceIn(0f, 0.7f)
+                    val ribW = w * cfg.optDouble("clockRibbonWidth", 0.56).toFloat().coerceIn(0.25f, 0.85f)
+                    val left = (w - ribW) * 0.5f
+                    val ribH = h * 0.62f
+                    val topAlpha = (ribOp * 255).toInt()
+                    val midAlpha = (ribOp * 0.72f * 255).toInt()
+                    val r = Color.red(ribCol); val g = Color.green(ribCol); val b = Color.blue(ribCol)
+                    val ribPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        this.shader = LinearGradient(
+                            0f, 0f, 0f, ribH,
+                            intArrayOf(Color.argb(topAlpha, r, g, b), Color.argb(midAlpha, r, g, b), Color.argb(0, r, g, b)),
+                            floatArrayOf(0f, 0.75f, 1f),
+                            Shader.TileMode.CLAMP
+                        )
+                    }
+                    canvas.drawRect(left, 0f, left + ribW, ribH, ribPaint)
+                }
+
                 val clockInFront = cfg.optBoolean("clockInFront", false)
                 if (clockInFront) {
                     drawSubjectCutout(canvas, cfg, w, h, bgZoom, bgOffX, bgOffY, parallaxStrength)
@@ -426,7 +492,6 @@ class MagicWall3DService : WallpaperService() {
                     drawSubjectCutout(canvas, cfg, w, h, bgZoom, bgOffX, bgOffY, parallaxStrength)
                 }
 
-                // LAYER 4: Optional Frame Overlay
                 drawFrameOverlay(canvas, cfg, w, h)
             } finally {
                 if (canvas != null) {
@@ -465,22 +530,33 @@ class MagicWall3DService : WallpaperService() {
         }
 
         private fun drawDepthClockAndDate(canvas: Canvas, cfg: JSONObject, w: Float, h: Float) {
-            val now = Date()
+            val cal = Calendar.getInstance()
+            val now = cal.time
             val is24h = cfg.optBoolean("is24HourFormat", false)
-            val hourStr = SimpleDateFormat(if (is24h) "HH" else "hh", Locale.getDefault()).format(now)
-            val minStr = SimpleDateFormat("mm", Locale.getDefault()).format(now)
-            val timeStr = "$hourStr:$minStr"
-            val dateFmt = cfg.optString("dateFormat", "EEEE, d MMMM")
-            val dateStr = SimpleDateFormat(dateFmt, Locale.getDefault()).format(now).uppercase(Locale.getDefault())
+            val isGujarati = cfg.optString("clockScript", "english") == "gujarati"
 
-            val layout = cfg.optString("clockLayout", "classicWide")
-            val clockScale = cfg.optDouble("clockScale", 1.0).toFloat()
+            var hourStr = SimpleDateFormat(if (is24h) "HH" else "hh", Locale.getDefault()).format(now)
+            var minStr = SimpleDateFormat("mm", Locale.getDefault()).format(now)
+            val dateFmt = cfg.optString("dateFormat", "EEEE, d MMMM")
+            var dateStr = SimpleDateFormat(dateFmt, Locale.getDefault()).format(now).uppercase(Locale.getDefault())
+
+            if (isGujarati) {
+                hourStr = toGujaratiDigits(hourStr)
+                minStr = toGujaratiDigits(minStr)
+                dateStr = formatGujaratiDate(cal, dateFmt)
+            }
+            val timeStr = "$hourStr:$minStr"
+
+            val layout = cfg.optString("clockLayout", "iphoneLongStretch")
+            val clockScale = cfg.optDouble("clockScale", 1.05).toFloat()
             val offsetX = cfg.optDouble("clockOffsetX", 0.0).toFloat()
-            val offsetY = cfg.optDouble("clockOffsetY", 0.14).toFloat()
-            val stretchY = cfg.optDouble("clockStretchY", 1.0).toFloat()
+            val offsetY = cfg.optDouble("clockOffsetY", 0.13).toFloat()
+            val rawStretchY = cfg.optDouble("clockStretchY", 1.65).toFloat()
+            val stretchY = if (layout == "iphoneLongStretch") rawStretchY.coerceIn(1.25f, 2.40f) else rawStretchY
             val primaryColor = cfg.optInt("clockPrimaryColor", Color.WHITE)
-            val accentColor = cfg.optInt("clockAccentColor", Color.LTGRAY)
-            val opacity = (cfg.optDouble("clockOpacity", 0.96) * 255).toInt().coerceIn(0, 255)
+            val accentColor = cfg.optInt("clockAccentColor", Color.YELLOW)
+            val outlineColor = cfg.optInt("clockOutlineColor", Color.parseColor("#111111"))
+            val opacity = (cfg.optDouble("clockOpacity", 0.94) * 255).toInt().coerceIn(0, 255)
             val outlineWidth = cfg.optDouble("clockOutlineWidth", 0.0).toFloat()
 
             val dateStyle = cfg.optString("dateStyle", "minimalCaps")
@@ -491,59 +567,78 @@ class MagicWall3DService : WallpaperService() {
             val cx = w * 0.5f + w * offsetX
             val topY = h * offsetY
             val baseTextSize = w * 0.245f * clockScale
+            val isLiquidGlass = layout == "iphoneLiquidGlass"
 
             val clockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = primaryColor
-                alpha = opacity
+                alpha = if (isLiquidGlass) (opacity * 0.52f).toInt() else opacity
                 textAlign = Paint.Align.CENTER
                 textSize = baseTextSize
                 typeface = activeTypeface
-                setShadowLayer(24f, 0f, 8f, Color.argb(120, 0, 0, 0))
+                setShadowLayer(if (isLiquidGlass) 28f else 24f, 0f, 8f, if (isLiquidGlass) Color.argb(95, 255, 255, 255) else Color.argb(120, 0, 0, 0))
             }
 
             if (layout == "neonGlow") {
                 clockPaint.setShadowLayer(34f, 0f, 0f, accentColor)
-            } else if (layout == "gradientLuxury") {
-                clockPaint.shader = LinearGradient(0f, -baseTextSize, 0f, 0f, primaryColor, accentColor, Shader.TileMode.CLAMP)
+            } else if (layout == "gradientLuxury" || isLiquidGlass) {
+                clockPaint.shader = LinearGradient(
+                    0f, -baseTextSize, 0f, 0f,
+                    if (isLiquidGlass) Color.argb(215, 255, 255, 255) else primaryColor,
+                    if (isLiquidGlass) Color.argb(120, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)) else accentColor,
+                    Shader.TileMode.CLAMP
+                )
             }
 
             val isHollow = layout == "hollowOutline"
-            val strokeW = if (isHollow || layout == "neonGlow") 7f else outlineWidth * 4f
+            val strokeW = when {
+                layout == "depthpixBubbleStacked" -> max(outlineWidth, 4.2f) * 6.0f
+                isHollow || layout == "neonGlow" -> 7f
+                isLiquidGlass -> 4.2f
+                else -> outlineWidth * 5.0f
+            }
 
             fun drawTextStyled(txt: String, x: Float, y: Float, sz: Float, col: Int = primaryColor) {
                 clockPaint.textSize = sz
-                if (layout != "gradientLuxury") clockPaint.color = col
-                clockPaint.alpha = opacity
+                if (layout != "gradientLuxury" && !isLiquidGlass) clockPaint.color = col
+                clockPaint.alpha = if (isLiquidGlass) (opacity * 0.72f).toInt() else opacity
                 if (strokeW > 0.5f) {
                     val sp = Paint(clockPaint).apply {
                         shader = null
-                        style = Paint.Style.STROKE
+                        this.style = Paint.Style.STROKE
                         strokeWidth = strokeW
-                        color = if (isHollow) col else accentColor
-                        alpha = 225
+                        strokeJoin = Paint.Join.ROUND
+                        strokeCap = Paint.Cap.ROUND
+                        color = if (isLiquidGlass) Color.WHITE else (if (isHollow) col else outlineColor)
+                        alpha = if (isLiquidGlass) 185 else 225
                     }
                     canvas.drawText(txt, x, y, sp)
                 }
                 if (!isHollow) canvas.drawText(txt, x, y, clockPaint)
             }
 
-            // Draw Date if Top Header or Above Clock
             val dateY = when (datePosition) {
                 "topHeader" -> h * 0.09f
-                "belowClock" -> topY + baseTextSize * (if (layout == "stackedGiant" || layout == "magazineOffset") 1.85f else 1.15f)
+                "belowClock" -> topY + baseTextSize * stretchY * (if (layout == "stackedGiant" || layout == "magazineOffset") 1.85f else 1.15f)
                 else -> topY
             }
             if (dateStyle != "hidden") {
-                drawStyledDate(canvas, dateStr, cx, dateY, w * 0.036f * dateScale, dateColor, dateStyle)
+                drawStyledDate(canvas, dateStr, cx, dateY, w * 0.038f * dateScale, dateColor, dateStyle, isGujarati)
             }
 
-            // Draw Clock Layout
             canvas.save()
-            val clockBaseY = topY + baseTextSize * 0.96f
+            val clockBaseY = topY + (baseTextSize * 0.96f * stretchY)
             canvas.translate(cx, clockBaseY)
             canvas.scale(1f, stretchY)
 
             when (layout) {
+                "depthpixBubbleStacked" -> {
+                    drawTextStyled(hourStr, 0f, 0f, baseTextSize * 1.18f, primaryColor)
+                    drawTextStyled(minStr, 0f, baseTextSize * 0.96f, baseTextSize * 1.18f, accentColor)
+                }
+                "iphoneLongStretch" -> drawTextStyled(timeStr, 0f, 0f, baseTextSize * 1.06f, primaryColor)
+                "iphoneBigBold" -> drawTextStyled(timeStr, 0f, 0f, baseTextSize * 1.22f, primaryColor)
+                "iphoneSmallCompact" -> drawTextStyled(timeStr, 0f, 0f, baseTextSize * 0.70f, primaryColor)
+                "iphoneLiquidGlass" -> drawTextStyled(timeStr, 0f, 0f, baseTextSize * 1.10f, primaryColor)
                 "stackedGiant" -> {
                     drawTextStyled(hourStr, 0f, 0f, baseTextSize * 1.12f, primaryColor)
                     drawTextStyled(minStr, 0f, baseTextSize * 0.96f, baseTextSize * 1.12f, accentColor)
@@ -576,17 +671,21 @@ class MagicWall3DService : WallpaperService() {
             canvas.restore()
         }
 
-        private fun drawStyledDate(canvas: Canvas, text: String, cx: Float, y: Float, size: Float, colorInt: Int, style: String) {
+        private fun drawStyledDate(canvas: Canvas, text: String, cx: Float, y: Float, size: Float, colorInt: Int, dateStyleName: String, isGujarati: Boolean) {
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = colorInt
                 textAlign = Paint.Align.CENTER
                 textSize = size
-                letterSpacing = 0.16f
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                letterSpacing = if (isGujarati) 0.0f else 0.14f
+                typeface = when {
+                    isGujarati -> gujaratiDateTypeface
+                    dateStyleName == "comicItalic" -> comicDateTypeface
+                    else -> Typeface.create("sans-serif-medium", Typeface.BOLD)
+                }
                 setShadowLayer(10f, 0f, 3f, Color.argb(130, 0, 0, 0))
             }
             val tw = p.measureText(text)
-            when (style) {
+            when (dateStyleName) {
                 "frostedPill" -> {
                     val r = RectF(cx - tw * 0.5f - 28f, y - size * 0.95f, cx + tw * 0.5f + 28f, y + size * 0.35f)
                     canvas.drawRoundRect(r, 40f, 40f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(75, 0, 0, 0) })
@@ -606,13 +705,13 @@ class MagicWall3DService : WallpaperService() {
         }
 
         private fun drawFrameOverlay(canvas: Canvas, cfg: JSONObject, w: Float, h: Float) {
-            val style = cfg.optString("frameStyle", "none")
-            if (style == "none") return
+            val frameName = cfg.optString("frameStyle", "none")
+            if (frameName == "none") return
             val col = cfg.optInt("frameColor", Color.WHITE)
             val thick = cfg.optDouble("frameThickness", 1.2).toFloat()
             val sw = (4.5f * thick).coerceIn(2f, 16f)
 
-            when (style) {
+            when (frameName) {
                 "hairlineMuseum" -> {
                     val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.style = Paint.Style.STROKE; strokeWidth = sw; color = col; alpha = 200 }
                     canvas.drawRoundRect(RectF(36f, 36f, w - 36f, h - 36f), 54f, 54f, p)
